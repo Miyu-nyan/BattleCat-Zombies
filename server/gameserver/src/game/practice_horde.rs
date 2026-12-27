@@ -397,7 +397,7 @@ impl Zombie {
 }
 
 /// Moves `position` `step` metres along `path`, dropping the waypoints it reaches.
-fn advance(position: &mut [f32; 3], path: &mut Vec<[f32; 3]>, mut step: f32) {
+pub(super) fn advance(position: &mut [f32; 3], path: &mut Vec<[f32; 3]>, mut step: f32) {
     while let Some(&next) = path.first() {
         let leg = (0..3).map(|axis| (next[axis] - position[axis]).powi(2)).sum::<f32>().sqrt();
         if leg > step {

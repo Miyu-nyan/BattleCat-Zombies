@@ -305,6 +305,7 @@ impl Instance {
             self.damage_skill_objects(index, &shot);
             self.shoot_mines(index, &shot);
             self.damage_players(index, &shot);
+            self.shoot_zombies(index, &shot);
         }
         let hijacks = self.members[index].member.gameplay.as_mut().map(|gameplay| gameplay.take_hijacks()).unwrap_or_default();
         for (targets, hijack) in hijacks { self.hijack(index, &targets, &hijack); }

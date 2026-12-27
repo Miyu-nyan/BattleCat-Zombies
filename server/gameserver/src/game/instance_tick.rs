@@ -97,6 +97,7 @@ impl Instance {
         self.open_join_selections(now);
         self.report_joinable(now);
         self.act(self.is_live(now));
+        self.run_zombies();
         for index in 0..self.members.len() {
             self.show(index);
         }

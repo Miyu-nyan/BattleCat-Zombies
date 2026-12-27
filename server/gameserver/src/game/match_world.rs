@@ -82,6 +82,9 @@ impl Plan {
         ensure!(map.modes.contains(&mode.key), "incompatible match map and mode");
         let loading = map.loading.as_ref().context("the map's loading data is not reconstructed")?;
         let rules = mode.rules.as_ref().context("the match clock is not reconstructed")?;
+        let zombies = mode.key == "tdm" && build.practice.horde.is_some()
+            && std::env::var("XD_ZOMBIE_MODE").is_ok_and(|value| value == "true");
+        let rules = if zombies { zombie_rules(rules) } else { rules };
         let attack_objective = if rules.escort.is_some() { loading.escort.is_some() } else { loading.zone_control.is_some() };
         ensure!((!rules.attack_defend || attack_objective) && (!rules.capture_points || loading.domination.is_some())
             && (rules.occupy.is_none() || loading.occupy.is_some())
@@ -134,6 +137,13 @@ impl Plan {
         let capacity = (self.capacity / 2) as i32;
         [TeamLayout { name: "Alpha", capacity, bots: &[] }, TeamLayout { name: "Bravo", capacity, bots: &[] }]
     }
+}
+
+/// Zombie co-op's score shows kills and the wave, so no score may end the match and kills of players score nothing.
+/// Only one build has zombies, so one copy serves every match.
+fn zombie_rules(rules: &crate::build::MatchRules) -> &'static crate::build::MatchRules {
+    static RULES: std::sync::OnceLock<crate::build::MatchRules> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| crate::build::MatchRules { score_limit: 9999, kill_score: 0, ..rules.clone() })
 }
 
 #[cfg(test)]
@@ -259,6 +269,9 @@ impl Flow {
     }
 
     /// Gives the running match `left` from now on.
+    /// Replaces the mode's match length; call before the match starts.
+    pub fn set_match_length(&mut self, length: Duration) { (self.game_duration, self.round_duration) = (length, length); }
+
     pub fn set_time_left(&mut self, now: Instant, left: Duration) -> anyhow::Result<Snapshot> {
         anyhow::ensure!(self.state == GameModeState::InGame, "the match has not started");
         self.game_duration = self.in_game_elapsed(now) + left;

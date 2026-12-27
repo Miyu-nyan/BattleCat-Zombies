@@ -1,0 +1,10 @@
+const assert = require("node:assert");
+const { placeTeams } = require("../src/team-placement.cjs");
+const players = n => Array.from({ length: n }, () => ({ rating: 1000 }));
+process.env.XD_ZOMBIE_MODE = "true";
+assert.deepStrictEqual(placeTeams(players(4), 12, "tdm").map(p => [p.team, p.slot]), [[0,0],[0,1],[0,2],[0,3]]);
+assert.strictEqual(placeTeams(players(5), 12, "tdm"), null);
+assert.strictEqual(new Set(placeTeams(players(4), 12, "domination").map(p => p.team)).size, 2);
+process.env.XD_ZOMBIE_MODE = "false";
+assert.strictEqual(new Set(placeTeams(players(4), 12, "tdm").map(p => p.team)).size, 2);
+console.log("team placement ok");

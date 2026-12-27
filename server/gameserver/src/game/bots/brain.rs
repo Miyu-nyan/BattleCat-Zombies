@@ -544,6 +544,10 @@ struct Fetch {
 }
 
 impl Roam {
+    pub fn points(&self) -> &[[f32; 3]] { &self.points }
+
+    pub fn ledges(&self) -> &Ledges { &self.ledges }
+
     pub fn new(points: Vec<[f32; 3]>, ledges: Ledges) -> Self {
         let floor = points.iter().map(|point| point[1]).fold(f32::INFINITY, f32::min);
         let bias = points.iter().map(|point| if point[1] >= floor + HIGH_GROUND { -HIGH_GROUND_BONUS } else { 0. }).collect();

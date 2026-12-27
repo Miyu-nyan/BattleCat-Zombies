@@ -1,0 +1,190 @@
+use super::*;
+use super::super::Status;
+use crate::game::world::World;
+use crate::wire::IdTable;
+use crate::game::{input::Checkpoint, loadout::LoadoutId, match_world};
+use crate::game::match_info::GameModeState;
+use crate::wire::{FrameReader, Message};
+use crate::tickets::Admission;
+use tokio::sync::mpsc::{channel, Receiver};
+
+fn player(conn: usize, slot: usize, log: &EventLog) -> (Seat, Receiver<Outgoing>) {
+    let build = crate::build::season3();
+    let plan = match_world::Plan { roster_size: 4, roster_team_sizes: Some([4, 0]), ..match_world::test_plan(build, 1, 0, slot, 12) };
+    let world = World { kind: WorldKind::Match, map: plan.map.world };
+    let mut admission = Admission::new(&[0; 32], &build.app_build_id, "test");
+    admission.player.profile = format!("00000000-0000-0000-0000-{conn:012x}");
+    let mut member = Member::new(build, world, IdTable::default(), admission, log.clone(), conn, Default::default(),
+        Default::default(), Vec::new()).with_match(plan);
+    member.bootstrap().unwrap();
+    member.on_player_ready(0).unwrap();
+    let gameplay = member.gameplay.as_mut().unwrap();
+    gameplay.on_loadout(build, LoadoutId::Custom(0), &mut member.ids).unwrap();
+    gameplay.respawn(build, plan.spawn, &mut member.ids, 0).unwrap();
+    gameplay.player.input = Some(Checkpoint { sequence: 1, clock: 0 });
+    let (outgoing, queue) = channel(65536);
+    (Seat { member, outgoing, slot: slot as u64 }, queue)
+}
+
+fn game(players: usize, name: &str) -> (Instance, Vec<Receiver<Outgoing>>) {
+    let log = EventLog::open(&std::env::temp_dir().join(format!("battlecat-zombies-{name}-{}", std::process::id()))).unwrap();
+    let (seats, queues): (Vec<_>, Vec<_>) = (0..players).map(|slot| player(slot + 1, slot, &log)).unzip();
+    let plan = seats[0].member.match_plan().unwrap();
+    let now = crate::game::time::now();
+    let mut flow = match_world::Flow::new(plan, now - Duration::from_secs(56));
+    flow.tick(now - Duration::from_secs(56), 4);
+    assert_eq!(flow.tick(now, 4).last().unwrap().state, GameModeState::InGame);
+    let status = Status { world: WorldKind::Match, build: "test", members: (1..=players).collect(), joining: Vec::new(),
+        match_id: Some(plan.id), profiles: HashMap::new(), load: 0.0, slowest_tick: Duration::ZERO };
+    let instances = Arc::new(Instances::new(4, 30, HitChecks::Block));
+    let mut instance = Instance { match_flow: Some(flow),
+        ..Instance::new(1, None, seats, Duration::from_millis(33), Arc::new(Mutex::new(status)), log, instances) };
+    instance.zombies = Zombies::new(crate::build::season3(), "tdm");
+    (instance, queues)
+}
+
+/// Lets the given time pass for the zombies.
+fn skip(instance: &mut Instance, ms: u64) {
+    instance.zombies.as_mut().unwrap().started -= Duration::from_millis(ms);
+    instance.run_zombies();
+}
+
+fn opcodes(queue: &mut Receiver<Outgoing>) -> Vec<u32> {
+    let mut frames = FrameReader::default();
+    while let Ok((_, bytes)) = queue.try_recv() { frames.push(&bytes); }
+    std::iter::from_fn(|| frames.next_frame().unwrap()).map(|frame| Message::parse(&frame).unwrap().opcode as u32).collect()
+}
+
+fn alive(instance: &Instance) -> usize { instance.zombies.as_ref().unwrap().alive.iter().filter(|z| z.died_at.is_none()).count() }
+
+fn kill_all(instance: &mut Instance) {
+    for zombie in &mut instance.zombies.as_mut().unwrap().alive { zombie.died_at = Some(0); }
+}
+
+#[test]
+fn only_team_deathmatch_becomes_zombies() {
+    let build = crate::build::season3();
+    assert!(Zombies::new(build, "tdm").is_some());
+    assert!(Zombies::new(build, "domination").is_none());
+    assert_eq!((wave_size(1), wave_size(2), wave_size(3), wave_size(4)), (20, 30, 40, 50));
+}
+
+#[tokio::test]
+async fn every_player_is_told_the_same_zombies_and_waves_grow_by_ten() {
+    let (mut instance, mut queues) = game(4, "waves");
+    skip(&mut instance, 0);
+    for queue in &mut queues { opcodes(queue); }
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for wave in 1..=4 {
+        for _ in 0..20 { skip(&mut instance, 1); }
+        assert_eq!(alive(&instance), (wave_size(wave) as usize).min(MAX_ALIVE), "wave {wave}");
+        // The rest of a large wave follows as zombies die.
+        let mut total = alive(&instance);
+        while instance.zombies.as_ref().unwrap().waiting > 0 {
+            kill_all(&mut instance);
+            for _ in 0..20 { skip(&mut instance, 1); }
+            total += alive(&instance);
+        }
+        assert_eq!(total, wave_size(wave) as usize, "wave {wave}");
+        kill_all(&mut instance);
+        skip(&mut instance, DESPAWN_MS);
+        skip(&mut instance, WAVE_PAUSE_MS);
+    }
+    let sent: Vec<usize> = queues.iter_mut().map(|queue| opcodes(queue).len()).collect();
+    assert!(sent[0] > 100 && sent.iter().all(|&count| count == sent[0]), "{sent:?}");
+}
+
+#[tokio::test]
+async fn a_player_who_arrives_late_receives_the_living_zombies() {
+    let (mut instance, mut queues) = game(2, "late");
+    instance.members[1].member.ready = false;
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for _ in 0..20 { skip(&mut instance, 1); }
+    assert!(opcodes(&mut queues[1]).is_empty());
+    instance.members[1].member.ready = true;
+    skip(&mut instance, 1);
+    assert!(opcodes(&mut queues[1]).len() >= alive(&instance) * 3);
+}
+
+#[tokio::test]
+async fn zombies_hurt_and_can_kill_a_player_through_the_match() {
+    let (mut instance, _queues) = game(1, "bite");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
+    let full = instance.members[0].member.gameplay.as_ref().unwrap().player.health;
+    let mut hurt = false;
+    for _ in 0..40 {
+        for zombie in &mut instance.zombies.as_mut().unwrap().alive { zombie.position = at; }
+        skip(&mut instance, MELEE_INTERVAL_MS);
+        let player = &instance.members[0].member.gameplay.as_ref().unwrap().player;
+        hurt |= player.health < full;
+        if !player.alive() { break; }
+    }
+    assert!(hurt);
+    assert!(!instance.members[0].member.gameplay.as_ref().unwrap().player.alive());
+    assert_eq!(instance.members[0].member.stats.deaths, 1);
+}
+
+#[tokio::test]
+async fn any_players_shots_wound_and_kill_a_zombie_for_everyone() {
+    use crate::game::actions::ProjectileRay;
+    let (mut instance, mut queues) = game(2, "shot");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for queue in &mut queues { opcodes(queue); }
+    let build = crate::build::season3();
+    let frame = Message::parse(&fixture!("season3-practice-npc-shot-input")).unwrap();
+    let mut action = crate::game::input::decode(build, &frame.body, LOCAL_PLAYER, None).unwrap().weapon_actions.remove(0);
+    let zombie = &mut instance.zombies.as_mut().unwrap().alive[0];
+    zombie.position = [0.; 3];
+    let entity = zombie.entity;
+    action.rays = vec![ProjectileRay { origin: Some([0., 1.1, 5.]), end: [0., 1.1, 0.1], agents: vec![entity], shot: Some((1, 0)), hits: Vec::new() }];
+    let shot = AcceptedShot { action, rounds: 1, bonus: Default::default(), late: None, held: 0 };
+    instance.shoot_zombies(1, &shot);
+    let health = instance.zombies.as_ref().unwrap().alive[0].health;
+    assert!(health < HEALTH, "{health}");
+    // The other player sees the health change too.
+    assert!(!opcodes(&mut queues[0]).is_empty());
+    for _ in 0..30 { instance.shoot_zombies(1, &shot); }
+    assert!(instance.zombies.as_ref().unwrap().alive[0].died_at.is_some());
+    assert_eq!(instance.members[1].member.stats.kills, 1);
+    skip(&mut instance, 1);
+    assert_eq!(instance.match_flow.as_ref().unwrap().scores(), [1, 1], "kills left, wave right");
+}
+
+#[test]
+fn zombies_take_different_lanes_sides_and_paces() {
+    let way = [[0., 0., 10.], [0., 0., 20.], [0., 0., 30.]];
+    let lanes: Vec<f32> = (0..30).map(|seed| {
+        let mut path = way;
+        spread(seed, [0.; 3], &mut path, &[false; 3], Some);
+        assert_eq!(path[2], way[2], "the goal stays");
+        assert!(path[0][0].abs() <= LANE);
+        path[0][0]
+    }).collect();
+    assert!(lanes.iter().any(|&x| x > 0.5) && lanes.iter().any(|&x| x < -0.5), "{lanes:?}");
+    let sides: Vec<[f32; 3]> = (0..8).map(|seed| ring_goal(seed, [0.; 3])).collect();
+    assert!(sides.iter().all(|side| (side[0].hypot(side[2]) - RING).abs() < 0.01 && RING < MELEE_RANGE));
+    assert!(sides.iter().any(|side| side[0] > 0.) && sides.iter().any(|side| side[0] < 0.));
+    let mut exact = way;
+    spread(3, [0.; 3], &mut exact, &[true; 3], Some);
+    assert_eq!(exact, way, "ledge ends stay exact");
+}
+
+#[tokio::test]
+async fn a_walking_zombie_keeps_its_path_while_its_player_stands_still() {
+    let (mut instance, _queues) = game(1, "path");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
+    instance.zombies.as_mut().unwrap().alive[0].position = [at[0] + 100., at[1], at[2]];
+    let first = |instance: &Instance| instance.zombies.as_ref().unwrap().alive[0].plan_id;
+    skip(&mut instance, SETTLE_MS);
+    assert_eq!(first(&instance), 1);
+    skip(&mut instance, REPLAN_MS);
+    assert_eq!(first(&instance), 1, "no new path without a reason");
+    skip(&mut instance, REPLAN_LIMIT_MS);
+    assert_eq!(first(&instance), 2);
+}

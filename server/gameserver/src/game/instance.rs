@@ -35,6 +35,8 @@ mod tick;
 mod member_input;
 #[path = "instance_damage.rs"]
 mod damage;
+#[path = "instance_zombies.rs"]
+mod zombies;
 #[path = "instance_shots.rs"]
 mod shots;
 #[path = "instance_lockout.rs"]
@@ -146,6 +148,8 @@ pub struct Instances {
     lag_compensation: bool,
     /// Emits detailed netcode and lag-compensation telemetry events in gameserver.ndjson.
     netcode_debug: bool,
+    /// Team Deathmatch is zombie co-op (XD_ZOMBIE_MODE, from server.ini [Matches] ZombieMode).
+    zombie_mode: bool,
     /// Backend console client for persisting match progression (None in headless/unit tests).
     backend: Option<crate::backend::Backend>,
     /// Proxy console client for reporting match late-join eligibility (None in headless/unit tests).
@@ -178,7 +182,7 @@ struct Status {
 impl Instances {
     pub fn new(limit: usize, tick_rate: u32, hit_checks: HitChecks) -> Self {
         Self { limit, tick_rate, hit_checks, bots: None, bot_xp_multiplier: 0.25, collision_improvements: true,
-            lag_compensation: true, netcode_debug: false, backend: None, proxy: None, headless: false,
+            lag_compensation: true, netcode_debug: false, zombie_mode: std::env::var("XD_ZOMBIE_MODE").is_ok_and(|value| value == "true"), backend: None, proxy: None, headless: false,
             next: AtomicU64::new(1), running: Mutex::new(HashMap::new()) }
     }
 
@@ -201,6 +205,8 @@ impl Instances {
         self.lag_compensation = enabled;
         self
     }
+
+    fn zombie_mode(&self) -> bool { self.zombie_mode }
 
     pub fn with_netcode_debug(mut self, enabled: bool) -> Self {
         self.netcode_debug = enabled;
@@ -588,6 +594,8 @@ struct Instance {
     next_slot: u64,
     /// The bots' shared roam goals once bots fill the match.
     roam: Option<super::bots::LazyRoam>,
+    /// Zombie co-op; None in every other match.
+    zombies: Option<zombies::Zombies>,
     zone_control: Option<super::zone_control::ZoneControl>,
     domination: Option<super::domination::Domination>,
     occupy: Option<super::occupy::Occupy>,
@@ -605,7 +613,7 @@ impl Instance {
     fn new(id: u64, plan: Option<super::match_world::Plan>, members: Vec<Seat>, tick: Duration, status: Arc<Mutex<Status>>, log: EventLog,
         instances: Arc<Instances>) -> Self {
         let (rules, loading) = (plan.map(|plan| plan.rules), plan.map(|plan| plan.loading));
-        Self { id, first_blood: false, next_slot: members.iter().map(|seat| seat.slot + 1).max().unwrap_or(0), members, roam: None,
+        let mut instance = Self { id, first_blood: false, next_slot: members.iter().map(|seat| seat.slot + 1).max().unwrap_or(0), members, roam: None, zombies: None,
             match_flow: plan.map(|plan| super::match_world::Flow::new(plan, crate::game::time::now())),
             zone_control: rules.filter(|rules| rules.attack_defend && rules.escort.is_none())
                 .and_then(|_| Some(super::zone_control::ZoneControl::new(loading?.zone_control.as_ref()?))),
@@ -616,7 +624,9 @@ impl Instance {
             hot_shot: rules.and_then(|rules| {
                 Some(super::hot_shot::HotShot::new(rules.hot_shot.as_ref()?, &loading?.lums, &loading?.power_ups))
             }),
-            bomb: plan.as_ref().and_then(bomb::Play::new), weapon_drops: Default::default(), tick, status, log, instances }
+            bomb: plan.as_ref().and_then(bomb::Play::new), weapon_drops: Default::default(), tick, status, log, instances: instances.clone() };
+        if instances.zombie_mode() && let Some(plan) = plan { instance.start_zombies(plan); }
+        instance
     }
 
     /// The seat of the member with this connection.
@@ -4435,6 +4445,7 @@ impl Instance {
 
     /// Fills the slots that the matchmaker left open.
     fn fill_bots(&mut self, build: &'static crate::build::Build, plan: super::match_world::Plan) {
+        if self.zombies.is_some() { return; }
         let Some(difficulty) = self.instances.bots else { return };
         if !super::bots::supported(build) { return; }
         let mut roster = super::bots::Roster::default();
@@ -4476,6 +4487,7 @@ impl Instance {
     /// A player who joins later takes one of these places back (`replace_bot_for_late_join`).
     fn refill_bots(&mut self, now: Instant) {
         use super::match_info::GameModeState::*;
+        if self.zombies.is_some() { return; }
         let (Some(difficulty), Some(flow)) = (self.instances.bots, &self.match_flow) else { return };
         // A one-life round has no respawn that a new bot could start from.
         let snapshot = flow.current(now);

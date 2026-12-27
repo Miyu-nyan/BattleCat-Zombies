@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { nativeUuid, packet, varint } = require("./wire.cjs");
 const { objectivesReady, modeSpawns } = require("./match-catalog.cjs");
 const { issueTicket, ticketPlayer } = require("./tickets.cjs");
-const { placeTeams } = require("./team-placement.cjs");
+const { placeTeams, zombieMode, ZOMBIE_PLAYERS } = require("./team-placement.cjs");
 const { matchAssignment, localGameInfo, resolveGameServer, prepareMenuReturn, pushMenuReturn, loadedMatchResponse } = require("./services/group.cjs");
 
 const LOAD_TIMEOUT = 120000;
@@ -76,7 +76,7 @@ class MatchAllocations {
     if (this.running.size >= maker.limit) throw Error("Match limit reached");
     const now = this.clock(), matchId = randomUUID(), instance = `match_${matchId}`;
     const members = [...lobby.members.values()];
-    const placements = placeTeams(members, lobby.capacity);
+    const placements = placeTeams(members, lobby.capacity, lobby.mode);
     if (!placements) throw Error("The roster cannot fit without splitting a party");
     const p2p = this.lobbyUsesP2p(lobby);
     const hosting = p2p ? this.hosts.chosen(lobby) : null;
@@ -259,7 +259,9 @@ class MatchAllocations {
         teamCounts[p.team]++;
         teamRatings[p.team] += p.rating ?? 0;
       }
-      const candidates = [0, 1].filter(t => teamCounts[t] + members.length <= half);
+      const zombies = zombieMode(record.mode);
+      const limit = zombies ? Math.min(ZOMBIE_PLAYERS, half) : half;
+      const candidates = (zombies ? [0] : [0, 1]).filter(t => teamCounts[t] + members.length <= limit);
       if (!candidates.length) continue;
       // The smaller team, or the weaker of two equal ones.
       const team = candidates.sort((a, b) => teamCounts[a] - teamCounts[b] || teamRatings[a] - teamRatings[b])[0];

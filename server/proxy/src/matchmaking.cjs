@@ -189,7 +189,7 @@ class Matchmaking {
     const eligibleLobbies = [...this.lobbies.values()]
       .filter(lobby => lobby.build === build &&
         (!lobby.p2p || poolP2p) &&
-        accepts(lobby) && placeTeams([...lobby.members.values(), ...members], lobby.capacity));
+        accepts(lobby) && placeTeams([...lobby.members.values(), ...members], lobby.capacity, lobby.mode));
     const byFillThenMode = (a, b) => (b.members.size - a.members.size) ||
       ((Boolean(b.p2p) === poolP2p ? 1 : 0) - (Boolean(a.p2p) === poolP2p ? 1 : 0));
     let lobby;
@@ -304,7 +304,7 @@ class Matchmaking {
     if (!lobby) throw Error("Unknown lobby");
     const plan = this.plan(lobby.build, mode, map, capacity);
     if (capacity < lobby.members.size) throw Error("Capacity is smaller than the current roster");
-    if (!placeTeams([...lobby.members.values()], capacity)) throw Error("The roster cannot fit without splitting a party");
+    if (!placeTeams([...lobby.members.values()], capacity, mode)) throw Error("The roster cannot fit without splitting a party");
     if (lobby.playlist && capacity < lobby.playlist.minimumPlayers) throw Error("Capacity is smaller than the playlist's minimum player count");
     if (lobby.playlist?.screen === 6 && capacity > 6) throw Error("A versus-bots lobby holds at most six human players");
     if (lobby.playlist?.screen === 6 && (!lobby.playlist.maps.includes(map) || !lobby.playlist.modes.includes(mode)))

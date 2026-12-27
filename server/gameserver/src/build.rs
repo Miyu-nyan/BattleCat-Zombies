@@ -646,7 +646,7 @@ impl MatchMode {
     pub fn base(&self) -> &str { self.base.as_deref().unwrap_or(&self.key) }
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchRules {
     pub state_durations_ms: [u64; 22],
@@ -725,7 +725,7 @@ impl MatchRules {
 }
 
 /// `game_mode_rules.juice`: what soldiers may use in a round.
-#[derive(Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoundRules {
     /// The preset loadouts to choose from; empty for the player's own choice.
@@ -891,7 +891,7 @@ pub struct OccupyRules {
 }
 
 /// `pvp_gamemodes_dictionnary` Escort attributes.
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EscortRules {
     /// `Escort_Speed`, metres per second with one attacker.
@@ -907,7 +907,7 @@ pub struct EscortRules {
 
 /// `pvp_gamemodes_dictionnary` attributes `TeamElimination_TrophyTimer` and `TeamElimination_TrophyRadius`;
 /// `scr_pvp_tdm` warns `warning_ms` before the trophy appears.
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrophyRules {
     /// Round time before the trophy appears.
