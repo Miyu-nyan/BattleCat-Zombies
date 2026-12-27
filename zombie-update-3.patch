@@ -1,0 +1,578 @@
+diff --git a/data/builds/season2/matchmaking.json b/data/builds/season2/matchmaking.json
+index 74b46e0..3039cba 100644
+--- a/data/builds/season2/matchmaking.json
++++ b/data/builds/season2/matchmaking.json
+@@ -147,7 +147,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C940E01961252700000483C183D302EC",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+diff --git a/data/builds/season3/matchmaking.json b/data/builds/season3/matchmaking.json
+index 6f8cf78..b24c540 100644
+--- a/data/builds/season3/matchmaking.json
++++ b/data/builds/season3/matchmaking.json
+@@ -1142,7 +1142,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C940E01961252700000483C183D302EC",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -1457,7 +1457,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "84DEBF14631979020004FBE077072D60",
+-        "timeOfDay": 61200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -2144,7 +2144,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C940E019629626B500070977C5029C1C",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -2869,7 +2869,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "5EEB49F1633320900011A29915404078",
+-        "timeOfDay": 61200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -3458,7 +3458,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA5F1207B8000384C8A87A9B5C",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -4076,7 +4076,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "1E8657565F4D448E0004AE6F0E672166",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -5237,7 +5237,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "7709FD6D667221A00007EC2DB52A1687",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -6492,7 +6492,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA6218C2B4000C2BAFFB4DEFB8",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -7045,7 +7045,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C940E0196266E0B600097CC8FFFCA8BF",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -7622,7 +7622,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C57CF40466A7D9F0001E5847510D4363",
+-        "timeOfDay": 61200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -8130,7 +8130,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "D02BAF0E654E3A710005A69C5DD41DC3",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -8791,7 +8791,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "C940E01964C182820006ADEF87308CD2",
+-        "timeOfDay": 61200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -9336,7 +9336,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA60521FE800079EF2453351BF",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -9869,7 +9869,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "7709FD6D65BD4C700007863576CAE58B",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -11242,7 +11242,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "5EEB49F162F15ED200095FFBDF28B7BF",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -11843,7 +11843,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "84DEBF14633E68F7002498B81A3E9DBC",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -12936,7 +12936,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "7709FD6D672D5D080010611084EA289E",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -13541,7 +13541,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "84DEBF146426472C000CEE88AA7CE717",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -14070,7 +14070,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "84DEBF1463844598002224DC4EDD7624",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -14665,7 +14665,7 @@
+           {"ability": "2736EF8C5E3874D00004E7BEEE0A72DB", "floor": 13.0, "height": 2.4, "polygon": [[288.9581, -760.6796], [289.972, -760.5613], [290.7285, -760.18], [291.2197, -759.7333], [291.5969, -759.1228], [291.8095, -758.3897], [291.8004, -757.658], [291.5992, -756.9378], [291.2107, -756.3228], [290.6146, -755.8228], [289.9098, -755.5181], [288.9541, -755.3869]]}
+         ],
+         "environment": "C57CF40466FC6FCA002F31A731A4453F",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -15355,7 +15355,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA5FAE670F001642143E448682",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -15889,7 +15889,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA6268060E0018C1BF4C7564AA",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -16425,7 +16425,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "5EEB49F16480F99300042E53D3CEF1C9",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -16990,7 +16990,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "41856CFA602F98B0000AE6552DC0250E",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+@@ -18040,7 +18040,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "1E8657565F6E5BBF000512B7813DF0F1",
+-        "timeOfDay": 61200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 1,
+@@ -18680,7 +18680,7 @@
+       "descriptionVersion": 0,
+       "loading": {
+         "environment": "6F7D28CF666BED66000ED39968047ABC",
+-        "timeOfDay": 43200,
++        "timeOfDay": 86399,
+         "navmeshStates": [
+           {
+             "id": 2,
+diff --git a/server/gameserver/src/game/instance.rs b/server/gameserver/src/game/instance.rs
+index 978f4eb..c5d5372 100644
+--- a/server/gameserver/src/game/instance.rs
++++ b/server/gameserver/src/game/instance.rs
+@@ -2774,15 +2774,24 @@ impl Instance {
+ 
+     /// Starts the Hot Shot's status on `conn` (shown to everyone who sees them) or ends it.
+     fn set_hot_shot_status(&mut self, conn: usize, status: Option<crate::content::SelfStatus>) {
++        self.set_self_status(conn, status.map(|kind| (kind, HOT_SHOT_STATUS_MS)));
++    }
++
++    /// The same status for a set time; end it with `set_hot_shot_status(conn, None)`.
++    fn set_timed_status(&mut self, conn: usize, status: crate::content::SelfStatus, ms: u64) {
++        self.set_self_status(conn, Some((status, ms)));
++    }
++
++    fn set_self_status(&mut self, conn: usize, status: Option<(crate::content::SelfStatus, u64)>) {
+         use super::{remote_player::Shown, skills::UserStatus};
+         let Some(seat) = self.members.iter_mut().find(|seat| seat.member.conn() == conn) else { return };
+         let member = &mut seat.member;
+         let (now, build) = (member.server_clock(), member.build);
+         let Some(gameplay) = member.gameplay.as_mut() else { return };
+         let frames = match status {
+-            Some(kind) => {
++            Some((kind, ms)) => {
+                 let status = UserStatus { kind, rule: gameplay.player.inventory.instance(), item: Id::NULL, refill_ms: 0, graph: None,
+-                    remaining_ms: HOT_SHOT_STATUS_MS, until: now + HOT_SHOT_STATUS_MS };
++                    remaining_ms: ms, until: now + ms };
+                 gameplay.hot_shot = Some(status);
+                 member.shown.push(Shown::Status(status));
+                 status.activate(build, LOCAL_PLAYER, &mut member.ids)
+diff --git a/server/gameserver/src/game/instance_zombies.rs b/server/gameserver/src/game/instance_zombies.rs
+index 2267cb5..50de1b5 100644
+--- a/server/gameserver/src/game/instance_zombies.rs
++++ b/server/gameserver/src/game/instance_zombies.rs
+@@ -2,7 +2,7 @@
+ //! of the Practice Zone's zombies. The match owns the zombies; every player's client is told the same spawns,
+ //! paths, health and deaths, encoded with that client's ID table.
+ 
+-use std::collections::HashSet;
++use std::collections::{HashMap, HashSet};
+ 
+ use super::*;
+ use crate::build::Build;
+@@ -20,7 +20,13 @@ const WAVE_GROWTH: u32 = 10;
+ /// The original horde script never has more than this many alive; the rest of a wave follows as they die.
+ const MAX_ALIVE: usize = 30;
+ const HEALTH: f32 = 160.;
+-const SPEED: f32 = 5.2;
++/// Kills without dying that earn a speed boost, and how long it lasts.
++const STREAK: u32 = 10;
++const BOOST_MS: u64 = 10_000;
++const SPEED: f32 = 3.8;
++/// A zombie away from every player that has not got this far in this long is stuck, and spawns again elsewhere.
++const STUCK_DISTANCE: f32 = 1.;
++const STUCK_MS: u64 = 4000;
+ const MELEE_DAMAGE: f32 = 25.;
+ const MELEE_RANGE: f32 = 1.5;
+ const MELEE_SLACK: f32 = 0.5;
+@@ -60,6 +66,8 @@ struct Zombie {
+     path: Vec<[f32; 3]>,
+     goal: [f32; 3],
+     born_at: u64,
++    /// Where and when it last made headway.
++    anchor: ([f32; 3], u64),
+     /// Fixes this zombie's lane, side of the player, route preference and pace.
+     seed: u32,
+     plan_id: u64,
+@@ -79,6 +87,10 @@ pub(super) struct Zombies {
+     faction: Id,
+     wave: u32,
+     kills: u32,
++    /// Per player: kills since their last death.
++    streaks: HashMap<usize, u32>,
++    /// Per boosted player, when the boost ends.
++    boosts: HashMap<usize, u64>,
+     /// Zombies of this wave that have yet to spawn.
+     waiting: u32,
+     next_wave_at: Option<u64>,
+@@ -100,7 +112,7 @@ impl Zombies {
+         let horde = build.practice.horde.as_ref().filter(|_| mode == MODE)?;
+         let started = crate::game::time::now();
+         let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
+-        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, waiting: 0, next_wave_at: None, serial: 0,
++        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
+             alive: Vec::new(), viewers: HashSet::new(), random, started })
+     }
+ 
+@@ -151,6 +163,19 @@ fn spread(seed: u32, from: [f32; 3], path: &mut [[f32; 3]], fixed: &[bool], walk
+     }
+ }
+ 
++/// Whether a zombie standing on `at` has space over its head and in most directions.
++fn has_room(collision: &crate::game::collision::Collision, at: [f32; 3]) -> bool {
++    [0.5, 1.2].into_iter().all(|height| {
++        let probes = collision.probes([at[0], at[1] + height, at[2]], 1.);
++        probes[8] >= 0.8 && probes[..8].iter().filter(|&&free| free >= 0.7).count() >= 6
++    })
++}
++
++/// The Hot Shot's `Adrenaline`: the client's own movement and reload bonus. Its strength is in the client's files.
++fn adrenaline(build: &Build) -> Option<crate::content::SelfStatus> {
++    build.matchmaking.modes.iter().find_map(|mode| Some(mode.rules.as_ref()?.hot_shot.as_ref()?.status))
++}
++
+ fn creation(build: &Build, ids: &mut IdTable, template: Id, faction: Id, zombie: &Zombie, clock: i64) -> Vec<u8> {
+     let mut frames = events::announce(build, ids, &[zombie.entity, template, faction]);
+     frames.extend(Npc { entity: zombie.entity, template, spawn: Spawn { position: zombie.position, angle: zombie.heading },
+@@ -200,6 +225,7 @@ impl Instance {
+             Some((member.build, member.match_plan()?.map))
+         }) else { self.zombies = Some(zombies); return };
+         let mesh = navigation::for_map(build, map);
++        let collision = crate::game::collision::for_map(build, map, self.opened_checkpoints());
+         // Borrowed apart from the match while its members are told about the zombies.
+         let mut roam = self.roam.take();
+         let (points, ledges) = match roam.as_mut() {
+@@ -225,6 +251,18 @@ impl Instance {
+             self.log.event("zombie-wave", serde_json::json!({"instance": self.id, "wave": zombies.wave, "zombies": zombies.waiting}));
+         }
+ 
++        // Dying ends the streak and the boost.
++        for &index in &viewers {
++            let member = &self.members[index].member;
++            let conn = member.conn();
++            let dead = member.gameplay.as_ref().is_some_and(|gameplay| !gameplay.player.alive());
++            if dead { zombies.streaks.remove(&conn); }
++            if zombies.boosts.get(&conn).is_some_and(|&until| dead || now >= until) {
++                zombies.boosts.remove(&conn);
++                self.set_hot_shot_status(conn, None);
++            }
++        }
++
+         // Late viewers (joins, slow loads) receive every living zombie as it stands.
+         zombies.viewers.retain(|conn| viewers.iter().any(|&index| self.members[index].member.conn() == *conn));
+         let new: Vec<usize> = viewers.iter().copied().filter(|&index| !zombies.viewers.contains(&self.members[index].member.conn())).collect();
+@@ -252,12 +290,19 @@ impl Instance {
+         // A few per tick, so a wave does not arrive in one burst.
+         for _ in 0..3 {
+             if zombies.waiting == 0 || zombies.alive.iter().filter(|z| z.died_at.is_none()).count() >= MAX_ALIVE { break; }
+-            let Some(mut position) = zombies.spawn_point(&points, &players) else { break };
+-            if let Some(at) = mesh.and_then(|mesh| mesh.snap(position)) { position = at; }
++            // Some map points lie inside or against models: try a few for one with room around it.
++            let mut chosen = None;
++            for _ in 0..8 {
++                let Some(mut at) = zombies.spawn_point(&points, &players) else { break };
++                if let Some(snapped) = mesh.and_then(|mesh| mesh.snap(at)) { at = snapped; }
++                chosen = Some(at);
++                if collision.as_ref().is_none_or(|collision| has_room(collision, at)) { break; }
++            }
++            let Some(position) = chosen else { break };
+             let entity = Id { low: FIRST_HANDLE + u64::from(zombies.serial), ..LOCAL_PLAYER };
+             zombies.serial += 1;
+             zombies.waiting -= 1;
+-            let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now,
++            let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now, anchor: (position, now),
+                 seed: zombies.serial, plan_id: 0, moved_at: now,
+                 planned_at: 0, next_bite_at: 0, bite: None, died_at: None };
+             self.zombie_broadcast(&viewers, |member| {
+@@ -267,6 +312,22 @@ impl Instance {
+             zombies.alive.push(zombie);
+         }
+ 
++        // Stuck zombies leave and count as not yet spawned.
++        let stuck: Vec<Id> = zombies.alive.iter_mut().filter(|z| z.died_at.is_none()).filter_map(|zombie| {
++            let near = players.is_empty() || players.iter().any(|&(_, at)| flat(zombie.position, at) <= 2. * RING);
++            if near || zombie.bite.is_some() || distance(zombie.position, zombie.anchor.0) >= STUCK_DISTANCE {
++                zombie.anchor = (zombie.position, now);
++                return None;
++            }
++            (now >= zombie.anchor.1 + STUCK_MS).then_some(zombie.entity)
++        }).collect();
++        for &entity in &stuck {
++            zombies.alive.retain(|zombie| zombie.entity != entity);
++            zombies.waiting += 1;
++            self.zombie_broadcast(&viewers, |member| events::remove_entity(member.build, entity, &member.ids));
++            self.log.event("zombie-respawned", serde_json::json!({"instance": self.id, "reason": "stuck"}));
++        }
++
+         let mut bites = Vec::new();
+         for zombie in zombies.alive.iter_mut().filter(|z| z.died_at.is_none()) {
+             let dt = now.saturating_sub(zombie.moved_at) as f32 / 1000.;
+@@ -406,6 +467,19 @@ impl Instance {
+             if killed {
+                 zombies.kills += 1;
+                 self.members[shooter].member.stats.kills += 1;
++                let conn = self.members[shooter].member.conn();
++                let streak = zombies.streaks.entry(conn).or_default();
++                *streak += 1;
++                if *streak % STREAK == 0 && let Some(status) = adrenaline(build) {
++                    zombies.boosts.insert(conn, now + BOOST_MS);
++                    self.set_timed_status(conn, status, BOOST_MS);
++                }
++                // One magazine of the weapon that killed it, added to the reserve.
++                let member = &mut self.members[shooter].member;
++                if let Some(gameplay) = member.gameplay.as_mut() {
++                    let frames = gameplay.player.inventory.add_reserve_magazine(member.build, shot.action.item, LOCAL_PLAYER, &member.ids);
++                    if !frames.is_empty() { self.members[shooter].send(("zombie-ammo", frames), &self.log); }
++                }
+             }
+         }
+         self.zombies = Some(zombies);
+diff --git a/server/gameserver/src/game/instance_zombies_tests.rs b/server/gameserver/src/game/instance_zombies_tests.rs
+index fa1fece..5228b6b 100644
+--- a/server/gameserver/src/game/instance_zombies_tests.rs
++++ b/server/gameserver/src/game/instance_zombies_tests.rs
+@@ -141,6 +141,9 @@ async fn any_players_shots_wound_and_kill_a_zombie_for_everyone() {
+     zombie.position = [0.; 3];
+     let entity = zombie.entity;
+     action.rays = vec![ProjectileRay { origin: Some([0., 1.1, 5.]), end: [0., 1.1, 0.1], agents: vec![entity], shot: Some((1, 0)), hits: Vec::new() }];
++    let held = instance.members[1].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
++    action.item = held.item;
++    action.item_type = held.item_type;
+     let shot = AcceptedShot { action, rounds: 1, bonus: Default::default(), late: None, held: 0 };
+     instance.shoot_zombies(1, &shot);
+     let health = instance.zombies.as_ref().unwrap().alive[0].health;
+@@ -150,6 +153,8 @@ async fn any_players_shots_wound_and_kill_a_zombie_for_everyone() {
+     for _ in 0..30 { instance.shoot_zombies(1, &shot); }
+     assert!(instance.zombies.as_ref().unwrap().alive[0].died_at.is_some());
+     assert_eq!(instance.members[1].member.stats.kills, 1);
++    let after = instance.members[1].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
++    assert_eq!(after.ammo.reserve, held.ammo.reserve + held.capacity, "one magazine for the kill");
+     skip(&mut instance, 1);
+     assert_eq!(instance.match_flow.as_ref().unwrap().scores(), [1, 1], "kills left, wave right");
+ }
+@@ -188,3 +193,52 @@ async fn a_walking_zombie_keeps_its_path_while_its_player_stands_still() {
+     skip(&mut instance, REPLAN_LIMIT_MS);
+     assert_eq!(first(&instance), 2);
+ }
++
++#[tokio::test]
++async fn a_zombie_that_stands_still_spawns_again() {
++    let (mut instance, _queues) = game(1, "stuck");
++    skip(&mut instance, 0);
++    skip(&mut instance, FIRST_WAVE_DELAY_MS);
++    for _ in 0..20 { skip(&mut instance, 1); }
++    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
++    let zombie = &mut instance.zombies.as_mut().unwrap().alive[0];
++    let entity = zombie.entity;
++    let far = [at[0] + 50., at[1], at[2]];
++    (zombie.position, zombie.anchor.0) = (far, far);
++    // Its path leads nowhere.
++    zombie.born_at = u64::MAX - SETTLE_MS;
++    // The others are only as old as this one time jump, as far as standing still goes.
++    for other in instance.zombies.as_mut().unwrap().alive.iter_mut().skip(1) { other.anchor.1 = u64::MAX / 2; }
++    skip(&mut instance, STUCK_MS);
++    assert!(instance.zombies.as_ref().unwrap().alive.iter().all(|z| z.entity != entity));
++    skip(&mut instance, 1);
++    assert_eq!(alive(&instance), wave_size(1) as usize, "the wave stays complete");
++}
++
++#[tokio::test]
++async fn ten_kills_without_dying_give_ten_seconds_of_adrenaline() {
++    use crate::game::actions::ProjectileRay;
++    let (mut instance, _queues) = game(1, "streak");
++    skip(&mut instance, 0);
++    skip(&mut instance, FIRST_WAVE_DELAY_MS);
++    for _ in 0..20 { skip(&mut instance, 1); }
++    let build = crate::build::season3();
++    let frame = Message::parse(&fixture!("season3-practice-npc-shot-input")).unwrap();
++    let mut action = crate::game::input::decode(build, &frame.body, LOCAL_PLAYER, None).unwrap().weapon_actions.remove(0);
++    let held = instance.members[0].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
++    (action.item, action.item_type) = (held.item, held.item_type);
++    let conn = instance.members[0].member.conn();
++    for kill in 0..STREAK as usize {
++        assert!(!instance.zombies.as_ref().unwrap().boosts.contains_key(&conn), "after {kill} kills");
++        let zombie = &mut instance.zombies.as_mut().unwrap().alive[kill];
++        (zombie.position, zombie.health) = ([100. + kill as f32 * 10., 0., 0.], 1.);
++        let (x, entity) = (zombie.position[0], zombie.entity);
++        action.rays = vec![ProjectileRay { origin: Some([x, 1.1, 5.]), end: [x, 1.1, 0.1], agents: vec![entity], shot: Some((1, 0)), hits: Vec::new() }];
++        let shot = AcceptedShot { action: action.clone(), rounds: 1, bonus: Default::default(), late: None, held: 0 };
++        instance.shoot_zombies(0, &shot);
++    }
++    assert!(instance.zombies.as_ref().unwrap().boosts.contains_key(&conn));
++    assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_some());
++    skip(&mut instance, BOOST_MS);
++    assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_none());
++}
+diff --git a/server/gameserver/src/game/inventory.rs b/server/gameserver/src/game/inventory.rs
+index 168c6ba..78c064d 100644
+--- a/server/gameserver/src/game/inventory.rs
++++ b/server/gameserver/src/game/inventory.rs
+@@ -724,6 +724,23 @@ impl Inventory {
+         }
+     }
+ 
++    /// Adds one magazine to a weapon's reserve and tells the client. Only the reserve is sent: the clip the server
++    /// knows can be behind a client that is still firing.
++    pub fn add_reserve_magazine(&mut self, build: &Build, instance: Id, agent: Id, ids: &IdTable) -> Vec<u8> {
++        let Some(weapon) = self.weapons.iter_mut().flatten().find(|weapon| weapon.item.instance == instance) else { return Vec::new() };
++        weapon.ammo.reserve = weapon.ammo.reserve.saturating_add(weapon.capacity);
++        let mut w = Writer::with_ids(ids);
++        w.id(agent);
++        w.byte(2);
++        w.u64(0x40_0000); // As `ammo_snapshot`, with an empty clip map.
++        w.uint(0);
++        w.uint(1);
++        w.id(instance);
++        w.int(weapon.ammo.reserve);
++        w.uint(0);
++        w.into_message(build.events.health_snapshot)
++    }
++
+     /// Practice replenishes reserve rounds without changing the magazine or reload state.
+     pub fn replenish_reserves(&mut self) {
+         for weapon in self.weapons.iter_mut().flatten() {
+diff --git a/server/gameserver/test/golden/season2-match-loading.txt b/server/gameserver/test/golden/season2-match-loading.txt
+index 3c44890..e569f5f 100644
+--- a/server/gameserver/test/golden/season2-match-loading.txt
++++ b/server/gameserver/test/golden/season2-match-loading.txt
+@@ -1,5 +1,5 @@
+ announce 9c0517001c0000affcb7fa98edc6019fd9d5f4b582b5b43680808080100186edfa97b702a6b39a9ae596b1ca69ec85cc9e98f8a00280ce94899683b8a0c901d9c8b8fb89ab85c29201c5bcaab19299a3a04fb19885b295c9d5a2520289c8a0e3b28990039d96e98bb6978de8eb01c7a4decf96a6b401ccc1c083a699acec9301b19885b295c9d5a2520a8b9197b1d086cb01debbf3e8f5b0b6fc4ef792e4d593ebb404b9988d90f6b2db9ab701a9a9dedcae87cb018fbcf3e8f5b0b6fc4efa91feec87cc8d02fa81b0f3d5f5c089270180808080208c9199e29da1cc01a58dfff685f6c8e66ae39dc5e78cedb701e28edb8ce6c6d9a269ebcbdff1cccc9201dcbbf5d4a5b995a4f301e6c8f18ae18eb601e0e8b7fec5eb87a15c0280808080200380808080200480808080200580808080200680808080200780808080200880808080200980808080200a8080808020
+-announce a20f8f0101000300000000000000000002000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000028000000000000c801001c0adcc4a9f7c7c00c3e4544cc883cc0050b4d61746368506c617965720000000007736f6c646965720300020012345678123456789012345678901234022431323334353637382d313233342d353637382d393031322d333435363738393031323334020000000000000000000000000000000000000000000000000000000000000204000000c0d10200000000000000000000000000000024000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0101000e0000000000000f000000100000001112010100130000000000000f000000100000001112010100140000000000000f000000100000001112010100150000000000000f000000100000001112010100160000000000000f000000100000001112010100170000000000000f000000100000001112010100180000000000000f000000100000001112010100190000000000000f0000001000000011120101001a0000000000000f0000001000000011120101001b0000000000000f000000100000001112000006000000000000000000b800000000000013303030302d30302d30302d30302d30302d303013303030302d30302d30302d30302d30302d303000000000000000000000000d0e6174746163686d656e744c6f636b021a76616c696461746553746f72654974656d4f776e657273686970023076616c696461746553746f72654974656d4f776e6572736869705f576561706f6e73416e644174746163686d656e7473020874657874436861740209717569636b43686174020a70696e6753797374656d020b6b696c6c436f756e746572020f62616467654368616c6c656e676573020f6d6564616c4368616c6c656e676573020f67616d655365727665724c6f626279021667616d655365727665724c6f6262794c6f6f70696e67020e707265737469676553797374656d02076b69636b41464b04000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070420000404000000000a0019003a001500000c03fe807e807000000400000803fc801f403cdcc8c3fcdcc4c3ecdcc8c3f0246cdcc8c3f789a99993f0346cdcc8c3f789a99993fac020000c03f20904e904e9003d804060200004842f0013333333f000028420000403f9a99993e17b7d13717b7d137f001f0017b0000000000
++announce a20f8f0101000300000000000000000002000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000028000000000000c801001c0adcc4a9f7c7c00c3e4544cc883cc0050b4d61746368506c617965720000000007736f6c646965720300020012345678123456789012345678901234022431323334353637382d313233342d353637382d393031322d333435363738393031323334020000000000000000000000000000000000000000000000000000000000000204000000ffa20500000000000000000000000000000024000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0101000e0000000000000f000000100000001112010100130000000000000f000000100000001112010100140000000000000f000000100000001112010100150000000000000f000000100000001112010100160000000000000f000000100000001112010100170000000000000f000000100000001112010100180000000000000f000000100000001112010100190000000000000f0000001000000011120101001a0000000000000f0000001000000011120101001b0000000000000f000000100000001112000006000000000000000000b800000000000013303030302d30302d30302d30302d30302d303013303030302d30302d30302d30302d30302d303000000000000000000000000d0e6174746163686d656e744c6f636b021a76616c696461746553746f72654974656d4f776e657273686970023076616c696461746553746f72654974656d4f776e6572736869705f576561706f6e73416e644174746163686d656e7473020874657874436861740209717569636b43686174020a70696e6753797374656d020b6b696c6c436f756e746572020f62616467654368616c6c656e676573020f6d6564616c4368616c6c656e676573020f67616d655365727665724c6f626279021667616d655365727665724c6f6262794c6f6f70696e67020e707265737469676553797374656d02076b69636b41464b04000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070420000404000000000a0019003a001500000c03fe807e807000000400000803fc801f403cdcc8c3fcdcc4c3ecdcc8c3f0246cdcc8c3f789a99993f0346cdcc8c3f789a99993fac020000c03f20904e904e9003d804060200004842f0013333333f000028420000403f9a99993e17b7d13717b7d137f001f0017b0000000000
+ announce 12900303707290010000
+ announce de02f30302060d5072616374696365205a6f6e65000d5072616374696365205a6f6e65000000000009416c6c2064617465730100000d5072616374696365205a6f6e65070800000000000000cf0f00ff887a0002000000000200000000003f0100090374646d0a0f5465616d2044656174686d61746368030000000009416c6c206461746573010000054172656e610b0c00000000020c000c000000cf0f00ff887a000200000000060004abaa2a3e5000
+ announce 40a20418676f6c64656e2d6d617463686d616b696e672d746f6b656e901c000000
+diff --git a/server/gameserver/test/golden/season3-match-loading.txt b/server/gameserver/test/golden/season3-match-loading.txt
+index d75a19b..1db8f10 100644
+--- a/server/gameserver/test/golden/season3-match-loading.txt
++++ b/server/gameserver/test/golden/season3-match-loading.txt
+@@ -1,5 +1,5 @@
+ announce 9c051a001c0000affcb7fa98edc6019fd9d5f4b582b5b43680808080100186edfa97b702a6b39a9ae596b1ca69ec85cc9e98f8a00280ce94899683b8a0c901d9c8b8fb89ab85c29201c5bcaab19299a3a04fb19885b295c9d5a2520289c8a0e3b28990039d96e98bb6978de8eb01c7a4decf96a6b401ccc1c083a699acec9301b19885b295c9d5a2520a8b9197b1d086cb01debbf3e8f5b0b6fc4ef792e4d593ebb404b9988d90f6b2db9ab701a9a9dedcae87cb018fbcf3e8f5b0b6fc4efa91feec87cc8d02fa81b0f3d5f5c089270180808080208c9199e29da1cc01a58dfff685f6c8e66ae39dc5e78cedb701e28edb8ce6c6d9a269ebcbdff1cccc9201dcbbf5d4a5b995a4f301e6c8f18ae18eb601e0e8b7fec5eb87a15c0280808080200380808080200480808080200580808080200680808080200780808080200880808080200980808080200a8080808020
+-announce 801293010100030000000000000000000200000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000028000000000000c801001c0adcc4a9f7c7c00c3e4544cc883cc0050b4d61746368506c617965720000000007736f6c6469657203000200ff12345678123456789012345678901234022431323334353637382d313233342d353637382d393031322d333435363738393031323334020000000000000000000000000000000000000000000000000000000000000204000000c0d1020000000000000000000000000000003e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0101000e0000000000000f000000100000001112010100130000000000000f000000100000001112010100140000000000000f000000100000001112010100150000000000000f000000100000001112010100160000000000000f000000100000001112010100170000000000000f000000100000001112010100180000000000000f000000100000001112010100190000000000000f0000001000000011120101001a0000000000000f0000001000000011120101001b0000000000000f000000100000001112000000080000000000000000007000000000000013303030302d30302d30302d30302d30302d303013303030302d30302d30302d30302d30302d30300000000000000000000000110e6174746163686d656e744c6f636b021a76616c696461746553746f72654974656d4f776e657273686970022476616c696461746553746f72654974656d4f776e6572736869705f436f736d6574696373023076616c696461746553746f72654974656d4f776e6572736869705f576561706f6e73416e644174746163686d656e7473020874657874436861740209717569636b43686174020a70696e6753797374656d020b6b696c6c436f756e746572020f62616467654368616c6c656e676573020f6d6564616c4368616c6c656e676573020e66616374696f6e4d617374657279021866616374696f6e536b696c6c5265737472696374696f6e73020f67616d655365727665724c6f626279021667616d655365727665724c6f6262794c6f6f70696e67020b737069646572626f747632020e707265737469676553797374656d02076b69636b41464b040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007042020504060000404000000000a0019003a001500000c03fe807e807000000400000803fc801f403cdcc8c3fcdcc4c3ecdcc8c3f0246cdcc8c3f789a99993f0346cdcc8c3f789a99993fac020000c03f20904e904e9003d804060200004842f0013333333f000028420000403f9a99993e17b7d13717b7d137f001f001f700000000000000
++announce 801293010100030000000000000000000200000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000028000000000000c801001c0adcc4a9f7c7c00c3e4544cc883cc0050b4d61746368506c617965720000000007736f6c6469657203000200ff12345678123456789012345678901234022431323334353637382d313233342d353637382d393031322d333435363738393031323334020000000000000000000000000000000000000000000000000000000000000204000000ffa2050000000000000000000000000000003e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0101000e0000000000000f000000100000001112010100130000000000000f000000100000001112010100140000000000000f000000100000001112010100150000000000000f000000100000001112010100160000000000000f000000100000001112010100170000000000000f000000100000001112010100180000000000000f000000100000001112010100190000000000000f0000001000000011120101001a0000000000000f0000001000000011120101001b0000000000000f000000100000001112000000080000000000000000007000000000000013303030302d30302d30302d30302d30302d303013303030302d30302d30302d30302d30302d30300000000000000000000000110e6174746163686d656e744c6f636b021a76616c696461746553746f72654974656d4f776e657273686970022476616c696461746553746f72654974656d4f776e6572736869705f436f736d6574696373023076616c696461746553746f72654974656d4f776e6572736869705f576561706f6e73416e644174746163686d656e7473020874657874436861740209717569636b43686174020a70696e6753797374656d020b6b696c6c436f756e746572020f62616467654368616c6c656e676573020f6d6564616c4368616c6c656e676573020e66616374696f6e4d617374657279021866616374696f6e536b696c6c5265737472696374696f6e73020f67616d655365727665724c6f626279021667616d655365727665724c6f6262794c6f6f70696e67020b737069646572626f747632020e707265737469676553797374656d02076b69636b41464b040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007042020504060000404000000000a0019003a001500000c03fe807e807000000400000803fc801f403cdcc8c3fcdcc4c3ecdcc8c3f0246cdcc8c3f789a99993f0346cdcc8c3f789a99993fac020000c03f20904e904e9003d804060200004842f0013333333f000028420000403f9a99993e17b7d13717b7d137f001f001f700000000000000
+ announce 12930303606284010000
+ announce fe02f60302060d5072616374696365205a6f6e65000d5072616374696365205a6f6e65000000000009416c6c2064617465730100000d5072616374696365205a6f6e65070800000000000000cf0f00ff887a0002000000000200000000003f0100091e090374646d0a0f5465616d2044656174686d61746368030000000009416c6c206461746573010000054172656e610b0c00000000020c05416c706861000c05427261766f000000cf0f00ff887a000200000000060004abaa2a3e2a00031e
+ announce 40a60418676f6c64656e2d6d617463686d616b696e672d746f6b656e901c000000

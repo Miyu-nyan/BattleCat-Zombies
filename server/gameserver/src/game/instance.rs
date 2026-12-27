@@ -2774,15 +2774,24 @@ impl Instance {
 
     /// Starts the Hot Shot's status on `conn` (shown to everyone who sees them) or ends it.
     fn set_hot_shot_status(&mut self, conn: usize, status: Option<crate::content::SelfStatus>) {
+        self.set_self_status(conn, status.map(|kind| (kind, HOT_SHOT_STATUS_MS)));
+    }
+
+    /// The same status for a set time; end it with `set_hot_shot_status(conn, None)`.
+    fn set_timed_status(&mut self, conn: usize, status: crate::content::SelfStatus, ms: u64) {
+        self.set_self_status(conn, Some((status, ms)));
+    }
+
+    fn set_self_status(&mut self, conn: usize, status: Option<(crate::content::SelfStatus, u64)>) {
         use super::{remote_player::Shown, skills::UserStatus};
         let Some(seat) = self.members.iter_mut().find(|seat| seat.member.conn() == conn) else { return };
         let member = &mut seat.member;
         let (now, build) = (member.server_clock(), member.build);
         let Some(gameplay) = member.gameplay.as_mut() else { return };
         let frames = match status {
-            Some(kind) => {
+            Some((kind, ms)) => {
                 let status = UserStatus { kind, rule: gameplay.player.inventory.instance(), item: Id::NULL, refill_ms: 0, graph: None,
-                    remaining_ms: HOT_SHOT_STATUS_MS, until: now + HOT_SHOT_STATUS_MS };
+                    remaining_ms: ms, until: now + ms };
                 gameplay.hot_shot = Some(status);
                 member.shown.push(Shown::Status(status));
                 status.activate(build, LOCAL_PLAYER, &mut member.ids)

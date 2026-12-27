@@ -141,6 +141,9 @@ async fn any_players_shots_wound_and_kill_a_zombie_for_everyone() {
     zombie.position = [0.; 3];
     let entity = zombie.entity;
     action.rays = vec![ProjectileRay { origin: Some([0., 1.1, 5.]), end: [0., 1.1, 0.1], agents: vec![entity], shot: Some((1, 0)), hits: Vec::new() }];
+    let held = instance.members[1].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
+    action.item = held.item;
+    action.item_type = held.item_type;
     let shot = AcceptedShot { action, rounds: 1, bonus: Default::default(), late: None, held: 0 };
     instance.shoot_zombies(1, &shot);
     let health = instance.zombies.as_ref().unwrap().alive[0].health;
@@ -150,6 +153,8 @@ async fn any_players_shots_wound_and_kill_a_zombie_for_everyone() {
     for _ in 0..30 { instance.shoot_zombies(1, &shot); }
     assert!(instance.zombies.as_ref().unwrap().alive[0].died_at.is_some());
     assert_eq!(instance.members[1].member.stats.kills, 1);
+    let after = instance.members[1].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
+    assert_eq!(after.ammo.reserve, held.ammo.reserve + held.capacity, "one magazine for the kill");
     skip(&mut instance, 1);
     assert_eq!(instance.match_flow.as_ref().unwrap().scores(), [1, 1], "kills left, wave right");
 }
@@ -187,4 +192,53 @@ async fn a_walking_zombie_keeps_its_path_while_its_player_stands_still() {
     assert_eq!(first(&instance), 1, "no new path without a reason");
     skip(&mut instance, REPLAN_LIMIT_MS);
     assert_eq!(first(&instance), 2);
+}
+
+#[tokio::test]
+async fn a_zombie_that_stands_still_spawns_again() {
+    let (mut instance, _queues) = game(1, "stuck");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for _ in 0..20 { skip(&mut instance, 1); }
+    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
+    let zombie = &mut instance.zombies.as_mut().unwrap().alive[0];
+    let entity = zombie.entity;
+    let far = [at[0] + 50., at[1], at[2]];
+    (zombie.position, zombie.anchor.0) = (far, far);
+    // Its path leads nowhere.
+    zombie.born_at = u64::MAX - SETTLE_MS;
+    // The others are only as old as this one time jump, as far as standing still goes.
+    for other in instance.zombies.as_mut().unwrap().alive.iter_mut().skip(1) { other.anchor.1 = u64::MAX / 2; }
+    skip(&mut instance, STUCK_MS);
+    assert!(instance.zombies.as_ref().unwrap().alive.iter().all(|z| z.entity != entity));
+    skip(&mut instance, 1);
+    assert_eq!(alive(&instance), wave_size(1) as usize, "the wave stays complete");
+}
+
+#[tokio::test]
+async fn ten_kills_without_dying_give_ten_seconds_of_adrenaline() {
+    use crate::game::actions::ProjectileRay;
+    let (mut instance, _queues) = game(1, "streak");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for _ in 0..20 { skip(&mut instance, 1); }
+    let build = crate::build::season3();
+    let frame = Message::parse(&fixture!("season3-practice-npc-shot-input")).unwrap();
+    let mut action = crate::game::input::decode(build, &frame.body, LOCAL_PLAYER, None).unwrap().weapon_actions.remove(0);
+    let held = instance.members[0].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
+    (action.item, action.item_type) = (held.item, held.item_type);
+    let conn = instance.members[0].member.conn();
+    for kill in 0..STREAK as usize {
+        assert!(!instance.zombies.as_ref().unwrap().boosts.contains_key(&conn), "after {kill} kills");
+        let zombie = &mut instance.zombies.as_mut().unwrap().alive[kill];
+        (zombie.position, zombie.health) = ([100. + kill as f32 * 10., 0., 0.], 1.);
+        let (x, entity) = (zombie.position[0], zombie.entity);
+        action.rays = vec![ProjectileRay { origin: Some([x, 1.1, 5.]), end: [x, 1.1, 0.1], agents: vec![entity], shot: Some((1, 0)), hits: Vec::new() }];
+        let shot = AcceptedShot { action: action.clone(), rounds: 1, bonus: Default::default(), late: None, held: 0 };
+        instance.shoot_zombies(0, &shot);
+    }
+    assert!(instance.zombies.as_ref().unwrap().boosts.contains_key(&conn));
+    assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_some());
+    skip(&mut instance, BOOST_MS);
+    assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_none());
 }

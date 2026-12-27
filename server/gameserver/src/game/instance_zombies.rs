@@ -2,7 +2,7 @@
 //! of the Practice Zone's zombies. The match owns the zombies; every player's client is told the same spawns,
 //! paths, health and deaths, encoded with that client's ID table.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::build::Build;
@@ -20,7 +20,13 @@ const WAVE_GROWTH: u32 = 10;
 /// The original horde script never has more than this many alive; the rest of a wave follows as they die.
 const MAX_ALIVE: usize = 30;
 const HEALTH: f32 = 160.;
-const SPEED: f32 = 5.2;
+/// Kills without dying that earn a speed boost, and how long it lasts.
+const STREAK: u32 = 10;
+const BOOST_MS: u64 = 10_000;
+const SPEED: f32 = 3.8;
+/// A zombie away from every player that has not got this far in this long is stuck, and spawns again elsewhere.
+const STUCK_DISTANCE: f32 = 1.;
+const STUCK_MS: u64 = 4000;
 const MELEE_DAMAGE: f32 = 25.;
 const MELEE_RANGE: f32 = 1.5;
 const MELEE_SLACK: f32 = 0.5;
@@ -60,6 +66,8 @@ struct Zombie {
     path: Vec<[f32; 3]>,
     goal: [f32; 3],
     born_at: u64,
+    /// Where and when it last made headway.
+    anchor: ([f32; 3], u64),
     /// Fixes this zombie's lane, side of the player, route preference and pace.
     seed: u32,
     plan_id: u64,
@@ -79,6 +87,10 @@ pub(super) struct Zombies {
     faction: Id,
     wave: u32,
     kills: u32,
+    /// Per player: kills since their last death.
+    streaks: HashMap<usize, u32>,
+    /// Per boosted player, when the boost ends.
+    boosts: HashMap<usize, u64>,
     /// Zombies of this wave that have yet to spawn.
     waiting: u32,
     next_wave_at: Option<u64>,
@@ -100,7 +112,7 @@ impl Zombies {
         let horde = build.practice.horde.as_ref().filter(|_| mode == MODE)?;
         let started = crate::game::time::now();
         let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
-        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, waiting: 0, next_wave_at: None, serial: 0,
+        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
             alive: Vec::new(), viewers: HashSet::new(), random, started })
     }
 
@@ -149,6 +161,19 @@ fn spread(seed: u32, from: [f32; 3], path: &mut [[f32; 3]], fixed: &[bool], walk
         let shifted = [point[0] + dz / length * lane, point[1], point[2] - dx / length * lane];
         if let Some(at) = walkable(shifted).filter(|at| (at[1] - point[1]).abs() < 0.6) { path[index] = at; }
     }
+}
+
+/// Whether a zombie standing on `at` has space over its head and in most directions.
+fn has_room(collision: &crate::game::collision::Collision, at: [f32; 3]) -> bool {
+    [0.5, 1.2].into_iter().all(|height| {
+        let probes = collision.probes([at[0], at[1] + height, at[2]], 1.);
+        probes[8] >= 0.8 && probes[..8].iter().filter(|&&free| free >= 0.7).count() >= 6
+    })
+}
+
+/// The Hot Shot's `Adrenaline`: the client's own movement and reload bonus. Its strength is in the client's files.
+fn adrenaline(build: &Build) -> Option<crate::content::SelfStatus> {
+    build.matchmaking.modes.iter().find_map(|mode| Some(mode.rules.as_ref()?.hot_shot.as_ref()?.status))
 }
 
 fn creation(build: &Build, ids: &mut IdTable, template: Id, faction: Id, zombie: &Zombie, clock: i64) -> Vec<u8> {
@@ -200,6 +225,7 @@ impl Instance {
             Some((member.build, member.match_plan()?.map))
         }) else { self.zombies = Some(zombies); return };
         let mesh = navigation::for_map(build, map);
+        let collision = crate::game::collision::for_map(build, map, self.opened_checkpoints());
         // Borrowed apart from the match while its members are told about the zombies.
         let mut roam = self.roam.take();
         let (points, ledges) = match roam.as_mut() {
@@ -223,6 +249,18 @@ impl Instance {
             zombies.wave += 1;
             zombies.waiting = wave_size(zombies.wave);
             self.log.event("zombie-wave", serde_json::json!({"instance": self.id, "wave": zombies.wave, "zombies": zombies.waiting}));
+        }
+
+        // Dying ends the streak and the boost.
+        for &index in &viewers {
+            let member = &self.members[index].member;
+            let conn = member.conn();
+            let dead = member.gameplay.as_ref().is_some_and(|gameplay| !gameplay.player.alive());
+            if dead { zombies.streaks.remove(&conn); }
+            if zombies.boosts.get(&conn).is_some_and(|&until| dead || now >= until) {
+                zombies.boosts.remove(&conn);
+                self.set_hot_shot_status(conn, None);
+            }
         }
 
         // Late viewers (joins, slow loads) receive every living zombie as it stands.
@@ -252,12 +290,19 @@ impl Instance {
         // A few per tick, so a wave does not arrive in one burst.
         for _ in 0..3 {
             if zombies.waiting == 0 || zombies.alive.iter().filter(|z| z.died_at.is_none()).count() >= MAX_ALIVE { break; }
-            let Some(mut position) = zombies.spawn_point(&points, &players) else { break };
-            if let Some(at) = mesh.and_then(|mesh| mesh.snap(position)) { position = at; }
+            // Some map points lie inside or against models: try a few for one with room around it.
+            let mut chosen = None;
+            for _ in 0..8 {
+                let Some(mut at) = zombies.spawn_point(&points, &players) else { break };
+                if let Some(snapped) = mesh.and_then(|mesh| mesh.snap(at)) { at = snapped; }
+                chosen = Some(at);
+                if collision.as_ref().is_none_or(|collision| has_room(collision, at)) { break; }
+            }
+            let Some(position) = chosen else { break };
             let entity = Id { low: FIRST_HANDLE + u64::from(zombies.serial), ..LOCAL_PLAYER };
             zombies.serial += 1;
             zombies.waiting -= 1;
-            let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now,
+            let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now, anchor: (position, now),
                 seed: zombies.serial, plan_id: 0, moved_at: now,
                 planned_at: 0, next_bite_at: 0, bite: None, died_at: None };
             self.zombie_broadcast(&viewers, |member| {
@@ -265,6 +310,22 @@ impl Instance {
                 creation(member.build, &mut member.ids, zombies.template, zombies.faction, &zombie, clock)
             });
             zombies.alive.push(zombie);
+        }
+
+        // Stuck zombies leave and count as not yet spawned.
+        let stuck: Vec<Id> = zombies.alive.iter_mut().filter(|z| z.died_at.is_none()).filter_map(|zombie| {
+            let near = players.is_empty() || players.iter().any(|&(_, at)| flat(zombie.position, at) <= 2. * RING);
+            if near || zombie.bite.is_some() || distance(zombie.position, zombie.anchor.0) >= STUCK_DISTANCE {
+                zombie.anchor = (zombie.position, now);
+                return None;
+            }
+            (now >= zombie.anchor.1 + STUCK_MS).then_some(zombie.entity)
+        }).collect();
+        for &entity in &stuck {
+            zombies.alive.retain(|zombie| zombie.entity != entity);
+            zombies.waiting += 1;
+            self.zombie_broadcast(&viewers, |member| events::remove_entity(member.build, entity, &member.ids));
+            self.log.event("zombie-respawned", serde_json::json!({"instance": self.id, "reason": "stuck"}));
         }
 
         let mut bites = Vec::new();
@@ -406,6 +467,19 @@ impl Instance {
             if killed {
                 zombies.kills += 1;
                 self.members[shooter].member.stats.kills += 1;
+                let conn = self.members[shooter].member.conn();
+                let streak = zombies.streaks.entry(conn).or_default();
+                *streak += 1;
+                if *streak % STREAK == 0 && let Some(status) = adrenaline(build) {
+                    zombies.boosts.insert(conn, now + BOOST_MS);
+                    self.set_timed_status(conn, status, BOOST_MS);
+                }
+                // One magazine of the weapon that killed it, added to the reserve.
+                let member = &mut self.members[shooter].member;
+                if let Some(gameplay) = member.gameplay.as_mut() {
+                    let frames = gameplay.player.inventory.add_reserve_magazine(member.build, shot.action.item, LOCAL_PLAYER, &member.ids);
+                    if !frames.is_empty() { self.members[shooter].send(("zombie-ammo", frames), &self.log); }
+                }
             }
         }
         self.zombies = Some(zombies);

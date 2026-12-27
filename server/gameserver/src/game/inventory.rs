@@ -724,6 +724,23 @@ impl Inventory {
         }
     }
 
+    /// Adds one magazine to a weapon's reserve and tells the client. Only the reserve is sent: the clip the server
+    /// knows can be behind a client that is still firing.
+    pub fn add_reserve_magazine(&mut self, build: &Build, instance: Id, agent: Id, ids: &IdTable) -> Vec<u8> {
+        let Some(weapon) = self.weapons.iter_mut().flatten().find(|weapon| weapon.item.instance == instance) else { return Vec::new() };
+        weapon.ammo.reserve = weapon.ammo.reserve.saturating_add(weapon.capacity);
+        let mut w = Writer::with_ids(ids);
+        w.id(agent);
+        w.byte(2);
+        w.u64(0x40_0000); // As `ammo_snapshot`, with an empty clip map.
+        w.uint(0);
+        w.uint(1);
+        w.id(instance);
+        w.int(weapon.ammo.reserve);
+        w.uint(0);
+        w.into_message(build.events.health_snapshot)
+    }
+
     /// Practice replenishes reserve rounds without changing the magazine or reload state.
     pub fn replenish_reserves(&mut self) {
         for weapon in self.weapons.iter_mut().flatten() {

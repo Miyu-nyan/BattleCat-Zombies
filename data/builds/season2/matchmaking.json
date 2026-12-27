@@ -147,7 +147,7 @@
       "descriptionVersion": 0,
       "loading": {
         "environment": "C940E01961252700000483C183D302EC",
-        "timeOfDay": 43200,
+        "timeOfDay": 86399,
         "navmeshStates": [
           {
             "id": 1,
