@@ -12,7 +12,9 @@ They spawn in waves, 20, then 30, then 40, then 50, the script can only handle 3
 
 # HOW TO INSTALL:
 
-If you dont want to build yourself, PreBuild.zip is an already build server you can download
+In the Releases if you dont want to build yourself, PreBuild.zip is an already build server you can download
+
+or
 
 Download Source.zip if you want to modify it or build it yourself
 
