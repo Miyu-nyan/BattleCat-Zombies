@@ -26,3 +26,7 @@ Zombies can get stuck, tmrw ill work on making sure once one gets stuck itll res
 If you survive for too long you run out of ammo, ill make it so you get a mag per kill of a zombie tmrw for now
 
 The Animations for the zombies do not work rn, i will work on replacing both the 3D model and Animations but for now i'll focus on the gameplay first
+
+
+# PLEASE CHECK OUT THE ORIGINAL BATTLECAT PROJECT
+https://github.com/BattleCat-Team/BattleCat-Server
