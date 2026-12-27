@@ -1,3 +1,4 @@
+![Server Icon](icon.png)
 # BattleCat: Zombies
 
 Very early version of the zombie game mode, replacing Team Death Match
