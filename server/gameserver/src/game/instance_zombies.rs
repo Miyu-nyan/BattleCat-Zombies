@@ -23,7 +23,15 @@ const HEALTH: f32 = 160.;
 /// Kills without dying that earn a speed boost, and how long it lasts.
 const STREAK: u32 = 10;
 const BOOST_MS: u64 = 10_000;
-const SPEED: f32 = 3.8;
+/// An invisible player this close is backed away from.
+const RETREAT_RANGE: f32 = 14.;
+const RETREAT_STEP: f32 = 6.;
+const ZAP_RANGE: f32 = 2.5;
+const ZAP_DAMAGE: f32 = 80.;
+const ZAP_STUN_MS: u64 = 2000;
+const ZAP_INTERVAL_MS: u64 = 1500;
+/// Zombies stand in for enemy soldiers in the devices' target choice, under numbers no connection has.
+const FIRST_TARGET: usize = usize::MAX / 2;
 /// A zombie away from every player that has not got this far in this long is stuck, and spawns again elsewhere.
 const STUCK_DISTANCE: f32 = 1.;
 const STUCK_MS: u64 = 4000;
@@ -46,7 +54,9 @@ const RING: f32 = 1.2;
 const FIRST_WAVE_DELAY_MS: u64 = 10_000;
 const WAVE_PAUSE_MS: u64 = 8000;
 const DESPAWN_MS: u64 = 2500;
-const SPAWN_DISTANCE: f32 = 15.;
+const SPAWN_DISTANCE: f32 = 12.;
+/// Spawns prefer points no farther than this from the nearest player.
+const SPAWN_REACH: f32 = 32.;
 /// The zombie match lasts this long, instead of Team Deathmatch's ten minutes.
 pub(super) const MATCH_SECONDS: u64 = 60 * 60;
 const FIRST_HANDLE: u64 = 0xC000_0000;
@@ -76,10 +86,31 @@ struct Zombie {
     next_bite_at: u64,
     bite: Option<(u64, usize)>,
     died_at: Option<u64>,
+    dot: Option<Dot>,
+    retreating: bool,
+    /// Stunned or blinded until then: it neither walks nor bites.
+    stunned_until: u64,
+}
+
+/// Fire or a shock wire that keeps hurting one zombie.
+#[derive(Clone, Copy)]
+struct Dot {
+    conn: usize,
+    weapon: Id,
+    origin: [f32; 3],
+    damage: f32,
+    tick_ms: u64,
+    until: u64,
+    next: u64,
 }
 
 impl Zombie {
-    fn pace(&self) -> f32 { SPEED * (0.92 + 0.16 * trait_of(self.seed, 4)) }
+    /// Three in four shamble at 2 to 3 m/s, one in five walks at 3 to 4, one in twenty runs at 5 to 6.
+    fn pace(&self) -> f32 {
+        let kind = trait_of(self.seed, 5);
+        let base = if kind < 0.05 { 5. } else if kind < 0.25 { 3. } else { 2. };
+        base + trait_of(self.seed, 4)
+    }
 }
 
 pub(super) struct Zombies {
@@ -88,6 +119,8 @@ pub(super) struct Zombies {
     wave: u32,
     kills: u32,
     /// Per player: kills since their last death.
+    /// When each owner's Spiderbot may shock again.
+    zaps: HashMap<usize, u64>,
     streaks: HashMap<usize, u32>,
     /// Per boosted player, when the boost ends.
     boosts: HashMap<usize, u64>,
@@ -112,7 +145,7 @@ impl Zombies {
         let horde = build.practice.horde.as_ref().filter(|_| mode == MODE)?;
         let started = crate::game::time::now();
         let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
-        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
+        Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
             alive: Vec::new(), viewers: HashSet::new(), random, started })
     }
 
@@ -128,8 +161,10 @@ impl Zombies {
         let nearest = |at: [f32; 3]| players.iter().map(|&(_, player)| flat(at, player)).fold(f32::INFINITY, f32::min);
         let far: Vec<[f32; 3]> = points.iter().copied().filter(|&at| nearest(at) >= SPAWN_DISTANCE).collect();
         if far.is_empty() { return points.iter().copied().max_by(|a, b| nearest(*a).total_cmp(&nearest(*b))); }
-        let index = self.roll(far.len());
-        Some(far[index])
+        let close: Vec<[f32; 3]> = far.iter().copied().filter(|&at| nearest(at) <= SPAWN_REACH).collect();
+        let choice = if close.is_empty() { far } else { close };
+        let index = self.roll(choice.len());
+        Some(choice[index])
     }
 }
 
@@ -196,6 +231,16 @@ impl Instance {
         if let Some(flow) = &mut self.match_flow { flow.set_match_length(std::time::Duration::from_secs(MATCH_SECONDS)); }
     }
 
+    /// The status's effect (the movement bonus) is a script that starts a tick after its rule, as in Hot Shot.
+    fn start_boost(&mut self, index: usize) {
+        let member = &mut self.members[index].member;
+        let Some(gameplay) = member.gameplay.as_mut() else { return };
+        let Some(mut status) = gameplay.hot_shot.filter(|status| status.graph.is_none()) else { return };
+        let frames = status.start_graph(member.build, LOCAL_PLAYER, gameplay.player.inventory.instance(), &mut member.ids);
+        gameplay.hot_shot = Some(status);
+        if !frames.is_empty() { self.members[index].send(("zombie-boost", frames), &self.log); }
+    }
+
     /// Players whose game shows the match world.
     fn zombie_viewers(&self) -> Vec<usize> {
         (0..self.members.len()).filter(|&index| {
@@ -213,6 +258,17 @@ impl Instance {
 
     pub(super) fn run_zombies(&mut self) {
         if !self.match_flow.as_ref().is_some_and(|flow| flow.in_game()) { return; }
+        if self.zombies.is_none() { return; }
+        // The match is lost once every player who has spawned is down.
+        let spawned: Vec<_> = self.members.iter().filter_map(|seat| Some((seat.member.team?, seat.member.gameplay.as_ref()?)))
+            .filter(|(_, gameplay)| gameplay.spawned()).collect();
+        if let Some(&(team, _)) = spawned.first()
+            && spawned.iter().all(|(_, gameplay)| gameplay.dead())
+            && let Some(flow) = &mut self.match_flow {
+            self.log.event("zombie-defeat", serde_json::json!({"instance": self.id}));
+            flow.defeat(team.opponent());
+            return;
+        }
         let Some(mut zombies) = self.zombies.take() else { return };
         let viewers = self.zombie_viewers();
         let now = crate::game::time::since(zombies.started).as_millis() as u64;
@@ -220,6 +276,13 @@ impl Instance {
             let gameplay = self.members[index].member.gameplay.as_ref()?;
             gameplay.player.alive().then(|| (index, gameplay.player.position.position))
         }).collect();
+        // The Ghillie Suit hides its wearer: zombies neither chase nor bite them.
+        let hidden: HashSet<usize> = players.iter().map(|&(index, _)| index).filter(|&index| {
+            let member = &self.members[index].member;
+            member.gameplay.as_ref().is_some_and(|gameplay|
+                skill_active(&gameplay.player, crate::game::progression::skill_item::ACTIVE_CAMO, member.server_clock()))
+        }).collect();
+        let visible: Vec<(usize, [f32; 3])> = players.iter().copied().filter(|(index, _)| !hidden.contains(index)).collect();
         let Some((build, map)) = viewers.first().and_then(|&index| {
             let member = &self.members[index].member;
             Some((member.build, member.match_plan()?.map))
@@ -261,6 +324,7 @@ impl Instance {
                 zombies.boosts.remove(&conn);
                 self.set_hot_shot_status(conn, None);
             }
+            if zombies.boosts.contains_key(&conn) { self.start_boost(index); }
         }
 
         // Late viewers (joins, slow loads) receive every living zombie as it stands.
@@ -304,7 +368,7 @@ impl Instance {
             zombies.waiting -= 1;
             let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now, anchor: (position, now),
                 seed: zombies.serial, plan_id: 0, moved_at: now,
-                planned_at: 0, next_bite_at: 0, bite: None, died_at: None };
+                planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 };
             self.zombie_broadcast(&viewers, |member| {
                 let clock = member.gameplay.as_ref().map_or(0, |g| g.player.snapshot_clock(member.build, member.server_clock()));
                 creation(member.build, &mut member.ids, zombies.template, zombies.faction, &zombie, clock)
@@ -314,7 +378,7 @@ impl Instance {
 
         // Stuck zombies leave and count as not yet spawned.
         let stuck: Vec<Id> = zombies.alive.iter_mut().filter(|z| z.died_at.is_none()).filter_map(|zombie| {
-            let near = players.is_empty() || players.iter().any(|&(_, at)| flat(zombie.position, at) <= 2. * RING);
+            let near = visible.is_empty() || players.iter().any(|&(_, at)| flat(zombie.position, at) <= 2. * RING);
             if near || zombie.bite.is_some() || distance(zombie.position, zombie.anchor.0) >= STUCK_DISTANCE {
                 zombie.anchor = (zombie.position, now);
                 return None;
@@ -336,19 +400,72 @@ impl Instance {
             if let Some((at, victim)) = zombie.bite {
                 if now >= at {
                     zombie.bite = None;
-                    if players.iter().any(|&(index, position)| index == victim && flat(zombie.position, position) <= MELEE_RANGE + MELEE_SLACK
+                    if visible.iter().any(|&(index, position)| index == victim && flat(zombie.position, position) <= MELEE_RANGE + MELEE_SLACK
                         && (zombie.position[1] - position[1]).abs() < 2.) {
                         bites.push((victim, zombie.entity, zombie.position));
                     }
                 }
                 continue;
             }
+            if now < zombie.stunned_until {
+                zombie.bite = None;
+                zombie.anchor = (zombie.position, now);
+                if !zombie.path.is_empty() {
+                    zombie.path.clear();
+                    zombie.plan_id += 1;
+                    let halt = MotionPlan::stop(zombie.entity, zombie.plan_id, zombie.position, zombie.heading);
+                    self.zombie_broadcast(&viewers, |member| halt.encode(member.build, &member.ids, MotionPlan::MIN_ELAPSED_MS));
+                }
+                continue;
+            }
             let step = zombie.pace() * dt;
             crate::game::practice_horde::advance(&mut zombie.position, &mut zombie.path, step);
-            let Some(&(victim, target)) = players.iter().min_by(|a, b| flat(zombie.position, a.1).total_cmp(&flat(zombie.position, b.1))) else { continue };
+            let closest = |list: &mut dyn Iterator<Item = (usize, [f32; 3])>| list
+                .min_by(|a, b| flat(zombie.position, a.1).total_cmp(&flat(zombie.position, b.1)));
+            let chased = closest(&mut visible.iter().copied());
+            // With nobody left to see, it backs away from a hidden player who is near.
+            let shunned = if chased.is_some() { None } else {
+                closest(&mut players.iter().copied()).filter(|&(_, at)| flat(zombie.position, at) <= RETREAT_RANGE)
+            };
+            let retreating = chased.is_none();
+            if retreating != zombie.retreating {
+                zombie.retreating = retreating;
+                zombie.planned_at = 0;
+                if !zombie.path.is_empty() {
+                    zombie.path.clear();
+                    zombie.plan_id += 1;
+                    let halt = MotionPlan::stop(zombie.entity, zombie.plan_id, zombie.position, zombie.heading);
+                    self.zombie_broadcast(&viewers, |member| halt.encode(member.build, &member.ids, MotionPlan::MIN_ELAPSED_MS));
+                }
+            }
+            let Some((victim, target)) = chased.or(shunned) else { continue };
             zombie.heading = (target[0] - zombie.position[0]).atan2(target[2] - zombie.position[2]);
             let mut plan = None;
-            if flat(zombie.position, target) <= MELEE_RANGE && (zombie.position[1] - target[1]).abs() < 2. {
+            if retreating {
+                if zombie.path.is_empty() || now >= zombie.planned_at + REPLAN_MS {
+                    let away = flat(zombie.position, target).max(0.1);
+                    let back = [zombie.position[0] + (zombie.position[0] - target[0]) / away * RETREAT_STEP, zombie.position[1],
+                        zombie.position[2] + (zombie.position[2] - target[2]) / away * RETREAT_STEP];
+                    let goal = mesh.and_then(|mesh| mesh.snap(back)).filter(|at| (at[1] - back[1]).abs() < 2.);
+                    zombie.planned_at = now;
+                    let path: Vec<[f32; 3]> = goal.map(|goal| mesh.map_or_else(Vec::new, |mesh| mesh.route(zombie.position, goal)))
+                        .unwrap_or_default();
+                    let mut path = if path.is_empty() && mesh.is_none() { vec![back] } else { path };
+                    let mut previous = zombie.position;
+                    path.retain(|&point| {
+                        let keep = distance(previous, point) > 0.1;
+                        if keep { previous = point; }
+                        keep
+                    });
+                    if !path.is_empty() {
+                        zombie.path = path;
+                        zombie.plan_id += 1;
+                        let mut next = MotionPlan::through(zombie.entity, zombie.plan_id, zombie.position, &zombie.path, zombie.pace(), zombie.heading, None);
+                        next.motion_group = 1;
+                        plan = Some(next);
+                    }
+                }
+            } else if flat(zombie.position, target) <= MELEE_RANGE && (zombie.position[1] - target[1]).abs() < 2. {
                 let bite = now >= zombie.next_bite_at;
                 if bite { (zombie.bite, zombie.next_bite_at) = (Some((now + MELEE_WINDUP_MS, victim)), now + MELEE_INTERVAL_MS); }
                 if bite || !zombie.path.is_empty() {
@@ -406,6 +523,16 @@ impl Instance {
             }
         }
 
+        let mut ticks = Vec::new();
+        for zombie in zombies.alive.iter_mut().filter(|z| z.died_at.is_none()) {
+            let Some(dot) = zombie.dot.as_mut() else { continue };
+            if now >= dot.next && dot.next <= dot.until {
+                dot.next += dot.tick_ms.max(1);
+                ticks.push((zombie.entity, *dot, zombie.position));
+            }
+            if now >= dot.until { zombie.dot = None; }
+        }
+
         zombies.alive.retain(|zombie| {
             let gone = zombie.died_at.is_some_and(|at| now >= at + DESPAWN_MS);
             if gone { self.zombie_broadcast(&viewers, |member| events::remove_entity(member.build, zombie.entity, &member.ids)); }
@@ -413,6 +540,11 @@ impl Instance {
         });
         self.zombies = Some(zombies);
         self.roam = roam;
+
+        for (entity, dot, at) in ticks {
+            let Some(source) = self.index_of(dot.conn) else { continue };
+            self.hurt_zombie(source, entity, dot.weapon, dot.origin, above(at, BODY_HEIGHT), TargetPart::Body, dot.damage, None);
+        }
 
         for (victim, source, from) in bites {
             let Some(gameplay) = self.members[victim].member.gameplay.as_ref().filter(|g| g.player.alive()) else { continue };
@@ -430,8 +562,6 @@ impl Instance {
     /// Applies a player's accepted shot to the zombies their client says it may have hit.
     pub(super) fn shoot_zombies(&mut self, shooter: usize, shot: &AcceptedShot) {
         let Some(mut zombies) = self.zombies.take() else { return };
-        let viewers = self.zombie_viewers();
-        let now = crate::game::time::since(zombies.started).as_millis() as u64;
         let build = self.members[shooter].member.build;
         let Some(weapon) = build.combat.weapons.get(&shot.action.item_type) else { self.zombies = Some(zombies); return };
         if shot.action.rays.len() > shot.rounds as usize * weapon.bullets_per_round as usize { self.zombies = Some(zombies); return; }
@@ -447,42 +577,127 @@ impl Instance {
                 .min_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
             let damage = practice_targets::damage(weapon, shot.bonus, range, part);
             if damage <= 0. { continue; }
-            let zombie = &mut zombies.alive[index];
-            let previous = zombie.health.ceil() as i32;
-            let applied = damage.min(zombie.health);
-            zombie.health -= applied;
-            let (entity, health, killed) = (zombie.entity, zombie.health.ceil() as i32, zombie.health <= 0.);
-            if killed {
-                zombie.died_at = Some(now);
-                zombie.path.clear();
-            }
-            self.zombie_broadcast(&viewers, |member| {
-                let clock = member.gameplay.as_ref().map_or(0, |g| g.player.snapshot_clock(member.build, member.server_clock()));
-                events::health_snapshot(member.build, entity, clock, health, &member.ids)
-            });
+            let entity = zombies.alive[index].entity;
             let impact = std::array::from_fn(|axis| origin[axis] + fraction * (finish[axis] - origin[axis]));
-            self.zombie_broadcast(&[shooter], |member| damage_feedback::Hit { source: LOCAL_PLAYER, target: entity,
-                weapon: shot.action.item_type, origin, position: impact, part, damage: applied, health_lost: previous - health,
+            // Put back for the shared damage handling.
+            self.zombies = Some(zombies);
+            self.hurt_zombie(shooter, entity, shot.action.item_type, origin, impact, part, damage, Some(shot.action.item));
+            let Some(back) = self.zombies.take() else { return };
+            zombies = back;
+        }
+        self.zombies = Some(zombies);
+    }
+
+    /// The living zombies as targets: a number that stands for a connection, the entity and where its feet are.
+    pub(super) fn zombie_targets(&self) -> Vec<(usize, Id, [f32; 3])> {
+        self.zombies.iter().flat_map(|zombies| zombies.alive.iter()).filter(|zombie| zombie.died_at.is_none())
+            .map(|zombie| (FIRST_TARGET + zombie.seed as usize, zombie.entity, zombie.position)).collect()
+    }
+
+    /// Damages one zombie for `source`: health, hit marker, and on a kill the score, streak and magazine. `gun` is
+    /// the weapon instance that fired; without one the magazine goes to the weapon in hand.
+    pub(super) fn hurt_zombie(&mut self, source: usize, entity: Id, weapon: Id, origin: [f32; 3], impact: [f32; 3],
+        part: TargetPart, damage: f32, gun: Option<Id>) {
+        if damage <= 0. { return; }
+        let Some(mut zombies) = self.zombies.take() else { return };
+        let viewers = self.zombie_viewers();
+        let now = crate::game::time::since(zombies.started).as_millis() as u64;
+        let Some(zombie) = zombies.alive.iter_mut().find(|zombie| zombie.entity == entity && zombie.died_at.is_none()) else {
+            self.zombies = Some(zombies);
+            return;
+        };
+        let previous = zombie.health.ceil() as i32;
+        let applied = damage.min(zombie.health);
+        zombie.health -= applied;
+        let (health, killed) = (zombie.health.ceil() as i32, zombie.health <= 0.);
+        if killed {
+            zombie.died_at = Some(now);
+            zombie.path.clear();
+            zombie.dot = None;
+        }
+        self.zombie_broadcast(&viewers, |member| {
+            let clock = member.gameplay.as_ref().map_or(0, |g| g.player.snapshot_clock(member.build, member.server_clock()));
+            events::health_snapshot(member.build, entity, clock, health, &member.ids)
+        });
+        if viewers.contains(&source) {
+            self.zombie_broadcast(&[source], |member| damage_feedback::Hit { source: LOCAL_PLAYER, target: entity,
+                weapon, origin, position: impact, part, damage: applied, health_lost: previous - health,
                 killed }.message(member.build, &mut member.ids));
-            if killed {
-                zombies.kills += 1;
-                self.members[shooter].member.stats.kills += 1;
-                let conn = self.members[shooter].member.conn();
-                let streak = zombies.streaks.entry(conn).or_default();
-                *streak += 1;
-                if *streak % STREAK == 0 && let Some(status) = adrenaline(build) {
-                    zombies.boosts.insert(conn, now + BOOST_MS);
-                    self.set_timed_status(conn, status, BOOST_MS);
-                }
-                // One magazine of the weapon that killed it, added to the reserve.
-                let member = &mut self.members[shooter].member;
-                if let Some(gameplay) = member.gameplay.as_mut() {
-                    let frames = gameplay.player.inventory.add_reserve_magazine(member.build, shot.action.item, LOCAL_PLAYER, &member.ids);
-                    if !frames.is_empty() { self.members[shooter].send(("zombie-ammo", frames), &self.log); }
-                }
+        }
+        if killed {
+            zombies.kills += 1;
+            self.members[source].member.stats.kills += 1;
+            let (conn, build) = (self.members[source].member.conn(), self.members[source].member.build);
+            let streak = zombies.streaks.entry(conn).or_default();
+            *streak += 1;
+            if *streak % STREAK == 0 && let Some(status) = adrenaline(build) {
+                zombies.boosts.insert(conn, now + BOOST_MS);
+                // A boost still running ends first, so that its effect does not stay behind.
+                self.set_hot_shot_status(conn, None);
+                self.log.event("zombie-boost", serde_json::json!({"instance": self.id, "conn": conn}));
+                self.set_timed_status(conn, status, BOOST_MS);
+            }
+            // Ultimate charge, as for a soldier.
+            let member = &mut self.members[source].member;
+            if let Some(gameplay) = member.gameplay.as_mut() {
+                let player = &mut gameplay.player;
+                let frames = player.abilities.add_charge(member.build, &player.inventory,
+                    crate::game::abilities::ChargeEvent::Kill, &member.ids);
+                if !frames.is_empty() { self.members[source].send(("zombie-charge", frames), &self.log); }
+            }
+            // One magazine, added to the reserve.
+            let member = &mut self.members[source].member;
+            if let Some(gameplay) = member.gameplay.as_mut()
+                && let Some(gun) = gun.or_else(|| gameplay.player.inventory.held_weapon().map(|held| held.item)) {
+                let frames = gameplay.player.inventory.add_reserve_magazine(member.build, gun, LOCAL_PLAYER, &member.ids);
+                if !frames.is_empty() { self.members[source].send(("zombie-ammo", frames), &self.log); }
             }
         }
         self.zombies = Some(zombies);
+    }
+
+    /// Stuns or blinds the zombies that `covered` accepts.
+    pub(super) fn stun_zombies(&mut self, ms: u64, covered: impl Fn([f32; 3]) -> bool) {
+        let Some(zombies) = self.zombies.as_mut() else { return };
+        let now = crate::game::time::since(zombies.started).as_millis() as u64;
+        for zombie in zombies.alive.iter_mut().filter(|z| z.died_at.is_none() && covered(z.position)) {
+            zombie.stunned_until = zombie.stunned_until.max(now + ms);
+        }
+    }
+
+    /// A Spiderbot shocks the zombie it reaches, then needs a moment before the next.
+    pub(super) fn spiderbot_zap(&mut self, owner: usize, weapon: Id, at: [f32; 3]) {
+        let conn = self.members[owner].member.conn();
+        let Some(zombies) = self.zombies.as_mut() else { return };
+        let now = crate::game::time::since(zombies.started).as_millis() as u64;
+        if zombies.zaps.get(&conn).is_some_and(|&ready| now < ready) { return; }
+        let Some((_, entity, feet)) = self.zombie_targets().into_iter()
+            .filter(|&(_, _, feet)| distance(at, feet) <= ZAP_RANGE)
+            .min_by(|a, b| distance(at, a.2).total_cmp(&distance(at, b.2))) else { return };
+        if let Some(zombies) = self.zombies.as_mut() { zombies.zaps.insert(conn, now + ZAP_INTERVAL_MS); }
+        self.stun_zombies(ZAP_STUN_MS, |other| other == feet);
+        self.hurt_zombie(owner, entity, weapon, at, above(feet, BODY_HEIGHT), TargetPart::Body, ZAP_DAMAGE, None);
+    }
+
+    /// An explosion, pulse or area tick: `amount` gives the damage for a zombie standing at a point.
+    pub(super) fn blast_zombies(&mut self, source: usize, weapon: Id, origin: [f32; 3], amount: impl Fn([f32; 3]) -> f32) {
+        for (_, entity, feet) in self.zombie_targets() {
+            let damage = amount(feet);
+            self.hurt_zombie(source, entity, weapon, origin, above(feet, BODY_HEIGHT), TargetPart::Body, damage, None);
+        }
+    }
+
+    /// Sets the zombies that `covered` accepts on fire (or shocks them): `damage` every `tick_ms` for `lasts_ms`,
+    /// first after `first_ms`. Renewing a running one keeps its rhythm.
+    pub(super) fn burn_zombies(&mut self, source: usize, weapon: Id, origin: [f32; 3], damage: f32,
+        first_ms: u64, tick_ms: u64, lasts_ms: u64, covered: impl Fn([f32; 3]) -> bool) {
+        let conn = self.members[source].member.conn();
+        let Some(zombies) = self.zombies.as_mut() else { return };
+        let now = crate::game::time::since(zombies.started).as_millis() as u64;
+        for zombie in zombies.alive.iter_mut().filter(|z| z.died_at.is_none() && covered(z.position)) {
+            let next = zombie.dot.filter(|dot| now < dot.until).map_or(now + first_ms, |dot| dot.next);
+            zombie.dot = Some(Dot { conn, weapon, origin, damage, tick_ms, until: now + lasts_ms, next });
+        }
     }
 }
 

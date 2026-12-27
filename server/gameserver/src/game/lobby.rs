@@ -137,7 +137,7 @@ impl Frontend {
         }
         let Some((snapshot, received)) = &self.snapshot else {
             if let Some((mode, variant)) = self.last_mode {
-                let mode = build.matchmaking.mode(mode, variant).expect("validated lobby mode");
+                let mode = super::match_world::played_mode(build, build.matchmaking.mode(mode, variant).expect("validated lobby mode"));
                 frames.extend(super::events::announce(build, ids, &match_info::lobby_ids(mode, None)));
                 frames.extend(match_info::lobby(build, ids, mode, None, &[]));
             }
@@ -149,7 +149,7 @@ impl Frontend {
         let remaining = Duration::from_millis(snapshot.remaining_ms).saturating_sub(crate::game::time::since(*received));
         let state = if snapshot.state == Phase::Waiting { GameModeState::Lobby } else { GameModeState::WaitingForPlayers };
         let (mode, variant) = snapshot.mode();
-        let mode = build.matchmaking.mode(mode, variant).expect("validated lobby mode");
+        let mode = super::match_world::played_mode(build, build.matchmaking.mode(mode, variant).expect("validated lobby mode"));
         let map = snapshot.selected.as_ref().map(|s| build.matchmaking.maps.iter().find(|m| m.id == s.map).expect("validated lobby map"));
         let mut wanted = match_info::lobby_ids(mode, map);
         wanted.push(snapshot.playlist.id);

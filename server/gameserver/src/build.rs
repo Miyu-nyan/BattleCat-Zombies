@@ -619,7 +619,7 @@ pub struct MatchPreset {
     pub maximum_players: u32,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchMode {
     pub key: String,
@@ -649,6 +649,9 @@ impl MatchMode {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchRules {
+    /// Zombie co-op: no respawns, and the match is lost when every player is down.
+    #[serde(default)]
+    pub zombies: bool,
     pub state_durations_ms: [u64; 22],
     pub score_limit: i32,
     /// Team score for killing another team's player; 0 when kills do not score.

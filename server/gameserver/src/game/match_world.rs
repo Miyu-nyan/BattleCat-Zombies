@@ -82,9 +82,8 @@ impl Plan {
         ensure!(map.modes.contains(&mode.key), "incompatible match map and mode");
         let loading = map.loading.as_ref().context("the map's loading data is not reconstructed")?;
         let rules = mode.rules.as_ref().context("the match clock is not reconstructed")?;
-        let zombies = mode.key == "tdm" && build.practice.horde.is_some()
-            && std::env::var("XD_ZOMBIE_MODE").is_ok_and(|value| value == "true");
-        let rules = if zombies { zombie_rules(rules) } else { rules };
+        let mode: &'static crate::build::MatchMode = played_mode(build, mode);
+        let rules = mode.rules.as_ref().unwrap_or(rules);
         let attack_objective = if rules.escort.is_some() { loading.escort.is_some() } else { loading.zone_control.is_some() };
         ensure!((!rules.attack_defend || attack_objective) && (!rules.capture_points || loading.domination.is_some())
             && (rules.occupy.is_none() || loading.occupy.is_some())
@@ -139,11 +138,24 @@ impl Plan {
     }
 }
 
-/// Zombie co-op's score shows kills and the wave, so no score may end the match and kills of players score nothing.
-/// Only one build has zombies, so one copy serves every match.
-fn zombie_rules(rules: &crate::build::MatchRules) -> &'static crate::build::MatchRules {
-    static RULES: std::sync::OnceLock<crate::build::MatchRules> = std::sync::OnceLock::new();
-    RULES.get_or_init(|| crate::build::MatchRules { score_limit: 9999, kill_score: 0, ..rules.clone() })
+/// The mode as it is played: zombie co-op takes Team Deathmatch's place when the host has it on.
+pub(super) fn played_mode<'a>(build: &crate::build::Build, mode: &'a crate::build::MatchMode) -> &'a crate::build::MatchMode {
+    let zombies = mode.key == "tdm" && build.practice.horde.is_some()
+        && std::env::var("XD_ZOMBIE_MODE").is_ok_and(|value| value == "true");
+    if zombies { zombie_mode(mode) } else { mode }
+}
+
+/// Team Deathmatch under its own name, shown as literal text. Its score shows kills and the wave, so no score may
+/// end the match and kills of players score nothing. Only one build has zombies, so one copy serves every match.
+pub(super) fn zombie_mode(mode: &crate::build::MatchMode) -> &'static crate::build::MatchMode {
+    static MODE: std::sync::OnceLock<crate::build::MatchMode> = std::sync::OnceLock::new();
+    MODE.get_or_init(|| crate::build::MatchMode {
+        name: "BattleCat: Zombies".into(),
+        label: super::match_roster::LITERAL_NAME,
+        label_version: u32::MAX,
+        rules: mode.rules.as_ref().map(|rules| crate::build::MatchRules { zombies: true, score_limit: 9999, kill_score: 0, ..rules.clone() }),
+        ..mode.clone()
+    })
 }
 
 #[cfg(test)]
@@ -155,6 +167,7 @@ pub(crate) fn test_plan(build: &'static Build, instance: u64, team: usize, slot:
 }
 
 pub(super) struct Flow {
+    defeated_by: Option<Team>,
     rules: &'static crate::build::MatchRules,
     expected: usize,
     state: GameModeState,
@@ -250,7 +263,7 @@ pub(super) struct Snapshot {
 
 impl Flow {
     pub fn new(plan: Plan, now: Instant) -> Self {
-        Self { rules: plan.rules, expected: plan.roster_size, state: GameModeState::WaitingForPlayers, since: now, resend: true,
+        Self { defeated_by: None, rules: plan.rules, expected: plan.roster_size, state: GameModeState::WaitingForPlayers, since: now, resend: true,
             scores: [0; 2], fast: false, round: 0, first_clear_time: None, second_clear_time: None,
             completed_rounds: Vec::new(), draws: 0, knockout: None, expiry_winner: None,
             trophy: plan.rules.trophy.as_ref().map(|rules| Trophy { rules, stage: TrophyStage::Hidden, won: false,
@@ -402,6 +415,11 @@ impl Flow {
         self.current(now)
     }
 
+    /// Zombie co-op is lost: the match ends and `winner` has won it, whatever the score shows.
+    pub fn defeat(&mut self, winner: Team) {
+        if self.state == GameModeState::InGame { self.defeated_by = Some(winner); }
+    }
+
     /// Ends the running round by knockout: `winner` is the team left standing, none when both fell together.
     pub fn knock_out(&mut self, winner: Option<Team>) {
         if self.state == GameModeState::InGame && self.knockout.is_none() { self.knockout = Some(winner); }
@@ -472,6 +490,7 @@ impl Flow {
 
     /// Equal partial scores draw. When both attacks reach the limit, compare their clear times.
     pub fn winners(&self) -> Vec<Team> {
+        if let Some(winner) = self.defeated_by { return vec![winner]; }
         if self.elimination_draw_limit_reached() { return Vec::new(); }
         if self.rules.attack_defend && self.rules.rounds == 1 {
             return vec![if self.scores[0] >= self.rules.score_limit { Team::Alpha } else { Team::Bravo }];
@@ -618,7 +637,9 @@ impl Flow {
         // The match ends when its time runs out or a team reaches the score limit.
         if self.state == GameModeState::InGame {
             let elapsed = self.in_game_elapsed(now);
-            let score_reached = if self.elimination() {
+            let score_reached = if self.defeated_by.is_some() {
+                true
+            } else if self.elimination() {
                 self.knockout.is_some()
             } else if self.rules.attack_defend {
                 self.attack_won()

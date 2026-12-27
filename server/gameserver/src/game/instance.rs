@@ -758,7 +758,7 @@ impl Instance {
             let ping = seat.member.reported_ping(now);
             let gameplay = seat.member.gameplay.as_ref();
             // One-life players are out after death or while waiting to join the next round.
-            let respawn_restricted = seat.member.match_plan().filter(|plan| plan.rules.one_life())
+            let respawn_restricted = seat.member.match_plan().filter(|plan| plan.rules.one_life() || plan.rules.zombies)
                 .map(|_| gameplay.is_some_and(|gameplay| gameplay.dead() || gameplay.waiting_for_round()));
             (seat.member.conn(), seat.slot, seat.member.admission.player.clone(), seat.member.team, seat.member.stats,
                 gameplay.is_some_and(|gameplay| gameplay.equipment_needs_respawn()), respawn_restricted, ping)
@@ -1087,7 +1087,14 @@ impl Instance {
                     (victim != index && viewed == entity && player.alive() && seat.member.team.is_some_and(|other| Some(other) != team)
                         && distance(eye, body) <= teleport.range + AIM_ALLOWANCE
                         && collision.is_none_or(|map| !map.blocked(eye, body, Query::Sight)))
-                        .then_some((victim, (entity, position), at))
+                        .then_some((Some(victim), (entity, position), at))
+                })
+            }).or_else(|| {
+                self.zombie_targets().into_iter().find_map(|(_, zombie, at)| {
+                    let &(entity, position) = targets.entities.iter().find(|&&(entity, _)| entity == zombie)?;
+                    let body = above(at, BODY_HEIGHT);
+                    (distance(eye, body) <= teleport.range + AIM_ALLOWANCE && collision.is_none_or(|map| !map.blocked(eye, body, Query::Sight)))
+                        .then_some((None, (entity, position), at))
                 })
             })
         };
@@ -1114,7 +1121,13 @@ impl Instance {
             self.members[index].send(("teleport-targets", frames), &self.log);
         }
         self.log.event("teleport-targets", json!({"instance": self.id, "conn": conn, "candidates": targets.entities.len(), "valid": valid.len()}));
-        if let Some((victim, (_, position), at)) = chosen {
+        if let Some((None, (entity, position), _)) = chosen {
+            let weapon = self.members[index].member.gameplay.as_ref().and_then(|g| g.player.inventory.skill_items()).map(|items| items[0].1);
+            if let Some(weapon) = weapon {
+                self.hurt_zombie(index, entity, weapon, position, position, TargetPart::Body, teleport.damage, None);
+            }
+        }
+        if let Some((Some(victim), (_, position), at)) = chosen {
             let victim = self.members[victim].member.conn();
             let gameplay = self.members[index].member.gameplay.as_mut().expect("a teleporter plays");
             let weapon = gameplay.player.inventory.skill_items().map(|items| items[0].1);
@@ -1615,6 +1628,23 @@ impl Instance {
         let origin = player.position.position;
         let collision = sender.match_plan().and_then(|plan| collision::for_map(sender.build, plan.map, opened));
         let collision = collision.as_ref();
+        if let Some((_, entity, feet)) = self.zombie_targets().into_iter().find(|&(_, entity, _)| entity == target) {
+            let range = distance(origin, feet);
+            if range > melee.range + MELEE_TOLERANCE
+                || collision.is_some_and(|map| !in_sight(map, origin, above(feet, BODY_HEIGHT))) {
+                self.log.event("melee-rejected", json!({"conn": sender.conn(), "reason": "zombie", "range": range}));
+                return;
+            }
+            let member = &mut self.members[index].member;
+            let now = member.server_clock();
+            let player = &mut member.gameplay.as_mut().expect("the attacker plays").player;
+            if !player.take_melee(now, melee.interval_ms) { return; }
+            let (amount, weapon) = player.abilities.shield_melee(damage, player.inventory.ability().map(|(_, item_type)| item_type));
+            let frames = player.abilities.end_status(member.build, &member.ids, now);
+            if !frames.is_empty() { self.members[index].send(("melee-end-status", frames), &self.log); }
+            self.hurt_zombie(index, entity, weapon, origin, above(feet, BODY_HEIGHT), TargetPart::Body, amount, None);
+            return;
+        }
         enum MeleeTarget {
             Soldier(usize, [f32; 3]),
             Deployment(usize, [f32; 3]),
@@ -3428,14 +3458,14 @@ impl Instance {
                     frames.extend(player.abilities.end_bot_uses(member.build, &mut player.inventory, &member.ids, now));
                 }
                 // Team Elimination players stay down until the next round.
-                if !plan.rules.one_life() {
+                if !plan.rules.one_life() && !plan.rules.zombies {
                     frames.extend(super::events::respawn_timer(member.build, now, plan.rules, &member.ids));
                 }
                 self.members[index].send(("respawn-timer", frames), &self.log);
                 self.show(index);
                 continue;
             };
-            if plan.rules.one_life() { continue; }
+            if plan.rules.one_life() || plan.rules.zombies { continue; }
             let requested = gameplay.respawn_requested;
             let delay = if requested { plan.rules.respawn_delay_ms } else { plan.rules.forced_respawn_delay_ms };
             if now < died_at + delay { continue; }
@@ -3726,6 +3756,11 @@ impl Instance {
                 let damage = blast.damage((distance(origin, nearest) - SOLDIER_RADIUS).max(0.));
                 (damage > 0.).then_some((index, impact, damage))
             }).collect();
+            self.blast_zombies(source, deployment.weapon(), origin, |feet| {
+                if collision.is_some_and(|map| map.blocked(origin, above(feet, BODY_HEIGHT), Query::Shot)) { return 0.; }
+                let nearest = [feet[0], origin[1].clamp(feet[1], feet[1] + SOLDIER_HEIGHT), feet[2]];
+                blast.damage((distance(origin, nearest) - SOLDIER_RADIUS).max(0.))
+            });
             for (victim, impact, amount) in victims {
                 self.damage_player(source, victim, deployment.weapon(), PlayerHit { origin, impact,
                     part: TargetPart::Body, amount, rewind: 0, melee: false, hard_headed: false });
@@ -3816,6 +3851,10 @@ impl Instance {
                 }
                 Some((index, impact))
             }).collect();
+            self.blast_zombies(source, weapon, origin, |feet| {
+                let body = above(feet, BODY_HEIGHT);
+                if distance(origin, body) > area.radius || collision.is_some_and(|map| map.blocked(origin, body, Query::Shot)) { 0. } else { area.damage }
+            });
             for (victim, impact) in victims {
                 self.damage_player(source, victim, weapon, PlayerHit { origin, impact, part: TargetPart::Body,
                     amount: area.damage, rewind: 0, melee: false, hard_headed: false });
@@ -3856,6 +3895,13 @@ impl Instance {
                     && self.segment_defense_hit(team, None, origin, impact).is_none())
                     .then_some((index, impact))
             }).collect();
+            let reached = |feet: [f32; 3]| {
+                let body = above(feet, BODY_HEIGHT);
+                in_cone(origin, direction, body, flame.radius as f32, flame.angle_degrees as f32)
+                    && collision.is_none_or(|map| !map.blocked(origin, body, Query::Shot))
+            };
+            self.blast_zombies(source, weapon, origin, |feet| if reached(feet) { flame.damage as f32 } else { 0. });
+            self.burn_zombies(source, weapon, origin, flame.burn_damage as f32, flame.burn_tick_ms, flame.burn_tick_ms, flame.burn_ms, reached);
             for (victim, impact) in victims {
                 self.damage_player(source, victim, weapon, PlayerHit { origin, impact, part: TargetPart::Body,
                     amount: flame.damage as f32, rewind: 0, melee: false, hard_headed: false });
@@ -3906,6 +3952,15 @@ impl Instance {
                         "instance": self.id, "conn": conn, "origin": origin, "targets": victims.len(),
                     }));
                 }
+                if blast {
+                    self.blast_zombies(source, grenade.weapon(), origin, |feet| {
+                        if collision.is_some_and(|map| map.blocked(origin, above(feet, BODY_HEIGHT), Query::Shot)) { return 0.; }
+                        let nearest = [feet[0], origin[1].clamp(feet[1], feet[1] + SOLDIER_HEIGHT), feet[2]];
+                        explosion.damage((distance(origin, nearest) - SOLDIER_RADIUS).max(0.))
+                    });
+                }
+                self.burn_zombies(source, grenade.weapon(), origin, fire.patch_damage as f32, 0, fire.tick_ms, fire.burn_ms,
+                    |feet| patches.iter().any(|&patch| distance(patch, feet) <= fire.patch_radius));
                 for (victim, impact, amount, burning) in victims {
                     if amount > 0. {
                         self.damage_player(source, victim, grenade.weapon(), PlayerHit { origin, impact,
@@ -3947,6 +4002,8 @@ impl Instance {
         for patch in patches {
             let Some(source) = self.index_of(patch.source) else { continue; };
             let team = self.members[source].member.team;
+            self.burn_zombies(source, patch.weapon, patch.position, patch.damage as f32, patch.tick_ms, patch.tick_ms, patch.burn_ms,
+                |feet| distance(patch.position, feet) <= patch.radius);
             for victim in 0..self.members.len() {
                 let member = &mut self.members[victim].member;
                 let now = member.server_clock();
@@ -4178,6 +4235,12 @@ impl Instance {
             }
             if !frames.is_empty() { seat.send(("shock-wire-status", frames), &self.log); }
         }
+        for entry in &wires {
+            let wire = entry.wire;
+            self.burn_zombies(entry.owner, wire.weapon, wire.position, wire.config.tick_damage as f32, 0, wire.config.tick_ms,
+                wire.config.tick_ms, |feet| wire.covers(feet));
+            self.stun_zombies(500, |feet| wire.covers(feet));
+        }
         for (source, victim, weapon, origin, impact, amount) in shocks {
             self.damage_player(source, victim, weapon, PlayerHit { origin, impact, part: TargetPart::Body, amount, rewind: 0, melee: false, hard_headed: false });
         }
@@ -4384,6 +4447,14 @@ impl Instance {
             let member = &self.members[index].member;
             let Some(deployment) = member.gameplay.as_ref().and_then(|gameplay| gameplay.player.abilities.deployment) else { continue };
             if deployment.spiderbot().is_none() { continue; }
+            if deployment.linked() && deployment.alive()
+                && let Some((_, weapon)) = member.gameplay.as_ref().and_then(|gameplay| gameplay.player.inventory.ability()) {
+                self.spiderbot_zap(index, weapon, deployment.position());
+            }
+            let member = &self.members[index].member;
+            let zombie_prey = deployment.hunter().and_then(|hunter| self.zombie_targets().into_iter()
+                .map(|(_, _, feet)| feet).filter(|&feet| distance(deployment.position(), feet) <= hunter.chase_range)
+                .min_by(|a, b| distance(deployment.position(), *a).total_cmp(&distance(deployment.position(), *b))));
             if let Some(victim) = deployment.prey() {
                 // The riding bot's hit box sits on its victim's head, where it can be shot off.
                 let head = self.members.iter().find(|seat| seat.member.conn() == victim)
@@ -4424,7 +4495,7 @@ impl Instance {
                 self.show(index);
                 continue;
             }
-            let prey = prey.map(|(_, at)| at);
+            let prey = prey.map(|(_, at)| at).or(zombie_prey);
             let Some(target) = prey.or_else(|| self.members.iter().filter(|seat| seat.member.conn() == controller)
                 .find_map(|seat| seat.member.gameplay.as_ref().filter(|gameplay| gameplay.player.alive()).map(|gameplay| gameplay.player.position.position))) else { continue };
             let member = &mut self.members[index].member;

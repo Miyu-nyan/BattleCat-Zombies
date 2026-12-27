@@ -145,12 +145,25 @@ impl Instance {
                 let range = distance(origin, impact);
                 (range <= turret.range).then_some((index, impact, range))
             }).min_by(|a, b| a.2.total_cmp(&b.2));
-            let tracked = target.map(|(index, point, _)| (self.members[index].member.conn(), point));
+            // Zombies, when no soldier is in reach.
+            let zombie = if target.is_some() { None } else {
+                self.zombie_targets().into_iter().filter_map(|(number, entity, feet)| {
+                    let map = collision?;
+                    let impact = super::SIGHT_POINTS.into_iter().map(|height| above(feet, height))
+                        .find(|&point| !map.blocked_beyond_panes(origin, point, Query::Sight)
+                            && !map.blocked_beyond_panes(origin, point, Query::Shot)
+                            && !smoke_clouds.iter().any(|&(at, cloud)| cloud.hides(at, origin, point)))?;
+                    let range = distance(origin, impact);
+                    (range <= turret.range).then_some((number, entity, feet, impact, range))
+                }).min_by(|a, b| a.4.total_cmp(&b.4))
+            };
+            let tracked = target.map(|(index, point, _)| (self.members[index].member.conn(), point))
+                .or_else(|| zombie.map(|(number, _, _, point, _)| (number, point)));
             let target_entity = target.and_then(|(index, _, _)| {
                 let target = &self.members[index].member;
                 let entity = self.members[owner].member.remotes.get(&target.conn())?.as_ref()?.entity;
                 Some((entity, target.gameplay.as_ref()?.player.position.position))
-            });
+            }).or_else(|| zombie.map(|(_, entity, feet, _, _)| (entity, feet)));
             let member = &mut self.members[owner].member;
             let abilities = &mut member.gameplay.as_mut().expect("turret owner").player.abilities;
             let deployment_copy = abilities.deployment.expect("standing turret");
@@ -170,6 +183,11 @@ impl Instance {
             let Some(deployment) = self.members[owner].member.gameplay.as_mut().and_then(|g| g.player.abilities.deployment.as_mut()) else { continue; };
             let Some(end) = ray.filter(|_| deployment.take_turret_shot(now)) else { continue; };
             if collision.is_some_and(|map| map.blocked(origin, end, Query::Shot)) { continue; }
+            if let Some((_, entity, feet, impact, range)) = zombie
+                && soldier(origin, end, feet, super::super::skills::turret::BODY_MARGIN).is_some() {
+                self.hurt_zombie(source, entity, weapon, origin, impact, TargetPart::Body, turret.damage_at(range), None);
+                continue;
+            }
             // A hostile Mag Barrier or Aegis dome stops the round before the soldier behind it.
             let defense = self.segment_defense_hit(team, Some(owner), origin, end);
             let soldier_hit = target.and_then(|(victim, impact, range)| {
@@ -231,6 +249,24 @@ impl Instance {
                             .map(|fraction| (index, seat.member.conn(), player.incarnation, fraction))
                     }).collect();
                     contacts.sort_by(|a, b| a.3.total_cmp(&b.3));
+                    let mut zombies: Vec<_> = self.zombie_targets().into_iter()
+                        .filter(|&(number, ..)| !flight.hit.contains(&(number, 0)))
+                        .filter_map(|(number, entity, feet)| soldier(from, end, feet, flight.config.radius)
+                            .map(|fraction| (number, entity, fraction)))
+                        .collect();
+                    zombies.sort_by(|a, b| a.2.total_cmp(&b.2));
+                    for (number, entity, fraction) in zombies {
+                        let impact = std::array::from_fn(|i| from[i] + (end[i] - from[i]) * fraction);
+                        flight.hit.push((number, 0));
+                        self.hurt_zombie(source, entity, flight.weapon, flight.origin, impact, TargetPart::Body, flight.damage(), None);
+                        if blast {
+                            flight.position = impact;
+                            if flight.armed() { self.projectile_blast(source, &flight, None, collision); }
+                            finished = true;
+                            break;
+                        }
+                    }
+                    if finished { break; }
                     for (victim, conn, life, fraction) in contacts {
                         let impact = std::array::from_fn(|i| from[i] + (end[i] - from[i]) * fraction);
                         flight.position = impact;
@@ -325,6 +361,14 @@ impl Instance {
                         self.members[thrower].member.gameplay.as_mut().unwrap().player.abilities.resolve_hit(index, None, now);
                         continue;
                     }
+                }
+                if let Some(direct) = direct
+                    && let Some((_, entity, _)) = self.zombie_targets().into_iter().find(|&(_, entity, feet)|
+                        entity == stuck.entity && (feet[0] - stuck.position[0]).hypot(feet[2] - stuck.position[2]) <= STICK_DISTANCE) {
+                    let now = self.members[thrower].member.server_clock();
+                    self.members[thrower].member.gameplay.as_mut().unwrap().player.abilities.resolve_hit(index, None, now);
+                    self.hurt_zombie(thrower, entity, grenade.weapon(), grenade.origin, stuck.position, TargetPart::Body, direct.damage, None);
+                    continue;
                 }
                 if let Some(direct) = direct {
                     let device = self.members.iter().enumerate().find_map(|(owner, seat)| {
@@ -433,6 +477,9 @@ impl Instance {
                     let body = above(player.position.position, BODY_HEIGHT);
                     seat.member.team.is_some_and(|other| Some(other) != team) && player.alive()
                         && distance(origin, body) <= radius && collision.is_none_or(|map| !map.blocked(origin, body, Query::Sight))
+                }) || self.zombie_targets().into_iter().any(|(_, _, feet)| {
+                    let body = above(feet, BODY_HEIGHT);
+                    distance(origin, body) <= radius && collision.is_none_or(|map| !map.blocked(origin, body, Query::Sight))
                 })
             }).map(|(instance, _, _)| instance).collect();
             if triggered.is_empty() { continue; }
@@ -505,6 +552,10 @@ impl Instance {
             let position = grenade.position();
             let origin = above(position, 0.5);
             let (thrower, team) = (member.conn(), member.team);
+            self.stun_zombies(flash.duration_ms, |feet| {
+                let eyes = above(feet, EYE_HEIGHT);
+                distance(origin, eyes) <= flash.radius && !collision.is_some_and(|map| map.blocked(origin, eyes, Query::Sight))
+            });
             for (victim, seat) in self.members.iter_mut().enumerate() {
                 let member = &mut seat.member;
                 let (build, now) = (member.build, member.server_clock());
@@ -570,6 +621,8 @@ impl Instance {
             let origin = above(pos, BODY_HEIGHT);
             let flash = pulse.as_content_flash();
             let (thrower, team) = (member.conn(), member.team);
+            self.stun_zombies(pulse.duration_ms, |feet| pulse.in_cone(pos, heading, feet)
+                && !collision.is_some_and(|map| map.blocked(origin, above(feet, BODY_HEIGHT), Query::Sight)));
             for (victim, seat) in self.members.iter_mut().enumerate() {
                 if victim == source { continue; }
                 let member = &mut seat.member;
@@ -655,6 +708,12 @@ impl Instance {
         let spares_crouched = mine.filter(|_| grenade.is_some_and(|grenade| grenade.shot_by.is_none()));
         let hurts_source = grenade.is_some() && mine.is_none();
         let stuck_victim = grenade.and_then(|g| g.stuck).and_then(|s| s.victim).map(|(conn, _)| conn);
+        self.blast_zombies(source, weapon, origin, |feet| {
+            let body = above(feet, BODY_HEIGHT);
+            if collision.is_some_and(|map| map.blocked(origin, body, Query::Shot) || map.blocked(origin, body, Query::Sight)) { return 0.; }
+            let nearest = [feet[0], origin[1].clamp(feet[1], feet[1] + SOLDIER_HEIGHT), feet[2]];
+            blast.damage((distance(origin, nearest) - SOLDIER_RADIUS).max(0.))
+        });
         let team = self.members[source].member.team;
         let mut shield_blocks = Vec::new();
         let victims: Vec<_> = self.members.iter().enumerate().filter_map(|(index, seat)| {

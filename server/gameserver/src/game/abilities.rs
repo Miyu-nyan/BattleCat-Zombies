@@ -154,7 +154,7 @@ impl PartialEq for TransientClock {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Abilities {
     refill: Option<Refill>,
-    ultimate_charge: i32,
+    pub(super) ultimate_charge: i32,
     /// The mode's charge rules, where they replace the build's.
     pub(super) charge_rules: Option<crate::build::UltimateCharge>,
     pulses: i32,

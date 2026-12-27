@@ -15,7 +15,7 @@ impl Instance {
             let navigation = member.match_plan().and_then(|plan| super::super::navigation::for_map(member.build, plan.map));
             // If the locked-on prey died or left, drop the lock so Legion can pursue another living enemy.
             if let Some(prey_conn) = device.prey() {
-                let prey_alive = self.members.iter().any(|seat| {
+                let prey_alive = self.zombie_targets().iter().any(|&(number, ..)| number == prey_conn) || self.members.iter().any(|seat| {
                     seat.member.conn() == prey_conn
                         && seat.member.gameplay.as_ref().is_some_and(|g| g.player.alive())
                 });
@@ -37,7 +37,14 @@ impl Instance {
                 if device.prey().is_some() && !locked { return None; }
                 (locked || range <= config.detect_radius && collision.is_some_and(|map| in_sight(map, device.position(), point)))
                     .then_some((seat.member.conn(), point, range))
-            }).min_by(|a, b| a.2.total_cmp(&b.2));
+            }).chain(self.zombie_targets().into_iter().filter_map(|(number, _, feet)| {
+                let point = above(feet, config.flight_height);
+                let range = distance(device.position(), point);
+                let locked = device.prey() == Some(number);
+                if device.prey().is_some() && !locked { return None; }
+                (locked || range <= config.detect_radius && collision.is_some_and(|map| in_sight(map, device.position(), point)))
+                    .then_some((number, point, range))
+            })).min_by(|a, b| a.2.total_cmp(&b.2));
             if device.legion_detonates(now, target.map(|(_, at, _)| at)) {
                 let origin = device.position();
                 let victims: Vec<_> = self.members.iter().enumerate().filter_map(|(victim, seat)| {
@@ -55,6 +62,10 @@ impl Instance {
                 let frames = gameplay.player.abilities.detonate_legion(member.build, &mut gameplay.player.inventory, &mut member.ids, now);
                 self.members[owner].send(("legion-detonate", frames), &self.log);
                 self.show(owner);
+                self.blast_zombies(source, device.weapon(), origin, |feet| {
+                    let body = above(feet, BODY_HEIGHT);
+                    if collision.is_some_and(|map| map.blocked(origin, body, Query::Shot)) { 0. } else { config.blast.damage(distance(origin, body)) }
+                });
                 for (victim, impact, amount) in victims {
                     self.damage_player(source, victim, device.weapon(), PlayerHit { origin, impact, part: TargetPart::Body,
                         amount, rewind: 0, melee: false, hard_headed: false });

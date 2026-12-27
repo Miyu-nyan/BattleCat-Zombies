@@ -37,6 +37,19 @@ impl Instance {
             let team = member.team;
             for (_, weapon, area, origin) in areas {
                 let origin = std::array::from_fn(|i| origin[i] + area.offset[i]);
+                if area.status.blocks_fire || area.status.blocks_melee || area.damage <= 0. {
+                    self.stun_zombies(area.status_ms.min(3000), |feet| {
+                        (feet[0] - origin[0]).hypot(feet[2] - origin[2]) <= area.radius
+                            && feet[1] <= origin[1] + area.height && feet[1] + SOLDIER_HEIGHT >= origin[1]
+                    });
+                }
+                if area.damage > 0. {
+                    self.blast_zombies(source, weapon, origin, |feet| {
+                        let outside = (feet[0] - origin[0]).hypot(feet[2] - origin[2]) > area.radius
+                            || feet[1] > origin[1] + area.height || feet[1] + SOLDIER_HEIGHT < origin[1];
+                        if outside { 0. } else { area.damage }
+                    });
+                }
                 for victim in 0..self.members.len() {
                     let member = &mut self.members[victim].member;
                     if team.is_none() || member.team.is_none() || member.team == team { continue; }

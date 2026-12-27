@@ -239,6 +239,147 @@ async fn ten_kills_without_dying_give_ten_seconds_of_adrenaline() {
     }
     assert!(instance.zombies.as_ref().unwrap().boosts.contains_key(&conn));
     assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_some());
+    skip(&mut instance, 1);
+    assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.unwrap().graph.is_some(), "the effect's script runs");
     skip(&mut instance, BOOST_MS);
     assert!(instance.members[0].member.gameplay.as_ref().unwrap().hot_shot.is_none());
+}
+
+#[test]
+fn most_zombies_are_slow_some_walk_and_a_few_run() {
+    let mut bands = [0; 3];
+    for seed in 0..4000 {
+        let pace = Zombie { entity: LOCAL_PLAYER, position: [0.; 3], heading: 0., health: HEALTH, path: Vec::new(), goal: [0.; 3], born_at: 0,
+            anchor: ([0.; 3], 0), seed, plan_id: 0, moved_at: 0, planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 }.pace();
+        let band = match pace { p if (2. ..=3.).contains(&p) => 0, p if (3. ..=4.).contains(&p) => 1, p if (5. ..=6.).contains(&p) => 2, p => panic!("{p}") };
+        bands[band] += 1;
+    }
+    assert!((2900..3100).contains(&bands[0]) && (700..900).contains(&bands[1]) && (140..260).contains(&bands[2]), "{bands:?}");
+}
+
+#[tokio::test]
+async fn blasts_and_fire_hurt_zombies_and_give_the_kill_to_their_owner() {
+    let (mut instance, mut queues) = game(2, "blast");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    for queue in &mut queues { opcodes(queue); }
+    let zombie = &mut instance.zombies.as_mut().unwrap().alive[0];
+    zombie.position = [500., 0., 500.];
+    let entity = zombie.entity;
+    let build = crate::build::season3();
+    let (&weapon, &blast) = build.blasts.iter().next().unwrap();
+    instance.explode(1, weapon, [500., 0.5, 500.], blast, None, None, None);
+    let health = |instance: &Instance| instance.zombies.as_ref().unwrap().alive.iter().find(|z| z.entity == entity).map(|z| z.health).unwrap();
+    assert!(health(&instance) < HEALTH, "the blast hurts it");
+    assert!(!opcodes(&mut queues[1]).is_empty());
+    let before = health(&instance);
+    if before > 0. {
+        instance.burn_zombies(1, weapon, [500., 0., 500.], 500., 0, 500, 2000, |at| at[0] == 500.);
+        skip(&mut instance, 1);
+    }
+    assert_eq!(health(&instance), 0., "fire finishes it");
+    assert_eq!(instance.members[1].member.stats.kills, 1);
+}
+
+#[tokio::test]
+async fn zombies_back_away_from_an_invisible_player() {
+    let (mut instance, _queues) = game(1, "cloak");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
+    instance.zombies.as_mut().unwrap().alive.truncate(1);
+    instance.zombies.as_mut().unwrap().waiting = 0;
+    let zombie = &mut instance.zombies.as_mut().unwrap().alive[0];
+    zombie.position = [at[0] + 3., at[1], at[2]];
+    zombie.born_at = 0;
+    let member = &mut instance.members[0].member;
+    let now = member.server_clock();
+    let player = &mut member.gameplay.as_mut().unwrap().player;
+    let suit = Id::from_guid(crate::game::progression::skill_item::ACTIVE_CAMO).unwrap();
+    player.inventory.grant_skills(member.build, LOCAL_PLAYER, suit, crate::content::get().faction(4).unwrap().ultimate, &mut member.ids);
+    let (item, _) = player.inventory.ability().unwrap();
+    let kind = adrenaline(member.build).unwrap();
+    player.abilities.status = Some(crate::game::skills::UserStatus { kind, rule: item, item, refill_ms: 0, graph: None,
+        remaining_ms: 60_000, until: now + 60_000 });
+    let health = player.health;
+    let before = flat(instance.zombies.as_ref().unwrap().alive[0].position, at);
+    for _ in 0..40 { skip(&mut instance, 100); }
+    let after = flat(instance.zombies.as_ref().unwrap().alive[0].position, at);
+    assert!(after > before + 1., "{before} -> {after}");
+    assert_eq!(instance.members[0].member.gameplay.as_ref().unwrap().player.health, health, "no bites");
+}
+
+/// A match of the mode as zombie co-op plays it.
+fn zombie_game(players: usize, name: &str) -> (Instance, Vec<Receiver<Outgoing>>) {
+    let (mut instance, queues) = game(players, name);
+    let mut plan = instance.members[0].member.match_plan().unwrap();
+    plan.mode = match_world::zombie_mode(plan.mode);
+    plan.rules = plan.mode.rules.as_ref().unwrap();
+    let now = crate::game::time::now();
+    let mut flow = match_world::Flow::new(plan, now - Duration::from_secs(56));
+    flow.tick(now - Duration::from_secs(56), 4);
+    flow.tick(now, 4);
+    instance.match_flow = Some(flow);
+    for seat in &mut instance.members { seat.member.gameplay.as_mut().unwrap().plan = Some(plan); }
+    (instance, queues)
+}
+
+fn down(instance: &mut Instance, index: usize) {
+    instance.members[index].member.gameplay.as_mut().unwrap().player.health = 0.;
+}
+
+#[test]
+fn zombie_co_op_has_its_own_name() {
+    let tdm = crate::build::season3().matchmaking.modes.iter().find(|m| m.key == "tdm").unwrap();
+    let mode = match_world::zombie_mode(tdm);
+    assert_eq!((mode.name.as_str(), mode.label_version, mode.key.as_str()), ("BattleCat: Zombies", u32::MAX, "tdm"));
+    assert!(mode.rules.as_ref().unwrap().zombies);
+}
+
+#[tokio::test]
+async fn the_match_is_lost_when_every_player_is_down_and_nobody_respawns() {
+    let (mut instance, _queues) = zombie_game(2, "defeat");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    down(&mut instance, 0);
+    skip(&mut instance, 100);
+    instance.force_respawns();
+    for seat in &mut instance.members { seat.member.started -= Duration::from_secs(60); }
+    instance.force_respawns();
+    assert!(instance.members[0].member.gameplay.as_ref().unwrap().dead(), "no respawn");
+    assert!(instance.match_flow.as_ref().unwrap().in_game(), "a teammate still stands");
+    down(&mut instance, 1);
+    skip(&mut instance, 100);
+    let flow = instance.match_flow.as_mut().unwrap();
+    flow.tick(crate::game::time::now(), 4);
+    assert!(!flow.in_game());
+    assert_eq!(flow.winners(), vec![instance.members[0].member.team.unwrap().opponent()]);
+}
+
+#[tokio::test]
+async fn a_stunned_zombie_neither_walks_nor_bites_and_its_kill_charges_the_ultimate() {
+    let (mut instance, _queues) = game(1, "stun");
+    skip(&mut instance, 0);
+    skip(&mut instance, FIRST_WAVE_DELAY_MS);
+    let at = instance.members[0].member.gameplay.as_ref().unwrap().player.position.position;
+    let zombies = instance.zombies.as_mut().unwrap();
+    zombies.alive.truncate(1);
+    zombies.waiting = 0;
+    let zombie = &mut zombies.alive[0];
+    zombie.position = [at[0] + 1., at[1], at[2]];
+    zombie.born_at = 0;
+    let entity = zombie.entity;
+    let health = instance.members[0].member.gameplay.as_ref().unwrap().player.health;
+    instance.stun_zombies(60_000, |_| true);
+    for _ in 0..30 { skip(&mut instance, 100); }
+    assert_eq!(instance.zombies.as_ref().unwrap().alive[0].position, [at[0] + 1., at[1], at[2]]);
+    assert_eq!(instance.members[0].member.gameplay.as_ref().unwrap().player.health, health);
+    let member = &mut instance.members[0].member;
+    let player = &mut member.gameplay.as_mut().unwrap().player;
+    let suit = Id::from_guid(crate::game::progression::skill_item::ACTIVE_CAMO).unwrap();
+    player.inventory.grant_skills(member.build, LOCAL_PLAYER, suit, crate::content::get().faction(4).unwrap().ultimate, &mut member.ids);
+    let before = player.abilities.ultimate_charge;
+    let held = player.inventory.held_weapon().unwrap();
+    instance.hurt_zombie(0, entity, held.item_type, at, at, TargetPart::Body, HEALTH, None);
+    assert!(instance.members[0].member.gameplay.as_ref().unwrap().player.abilities.ultimate_charge > before);
 }

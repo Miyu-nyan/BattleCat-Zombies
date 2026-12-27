@@ -198,6 +198,8 @@ fn reach_player(member: &mut Member, sweep: &Sweep) -> Option<Vec<u8>> {
     Some(frames)
 }
 
+const MAX_ZOMBIE_STUN_MS: u64 = 4000;
+
 impl Instance {
     /// Lockout: a sweep growing around its living or dead user disrupts each hostile player it reaches
     /// once and destroys hostile devices inside it. The status outlives the player's death.
@@ -211,6 +213,12 @@ impl Instance {
         self.damage_swept_skill_objects(&sweeps);
         self.damage_swept_field_objects(&sweeps);
         self.disrupt_players(&sweeps);
+        for sweep in &sweeps {
+            // A shock names one soldier; everything else reaches zombies too.
+            if sweep.shock.is_some() || !(sweep.disrupts || sweep.stun.is_some()) { continue; }
+            let ms = sweep.stun.map_or(sweep.lockout.status_ms, |(pulse, _)| pulse.stun_ms).min(MAX_ZOMBIE_STUN_MS);
+            self.stun_zombies(ms, |feet| sweep.contains(feet));
+        }
     }
 
     fn sweeps(&mut self) -> Vec<Sweep> {
