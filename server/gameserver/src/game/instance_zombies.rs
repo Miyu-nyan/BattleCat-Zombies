@@ -57,6 +57,10 @@ const DESPAWN_MS: u64 = 2500;
 const SPAWN_DISTANCE: f32 = 12.;
 /// Spawns prefer points no farther than this from the nearest player.
 const SPAWN_REACH: f32 = 32.;
+/// Random points tried for one that no player can see, near the players and again farther out.
+const SPAWN_SAMPLES: usize = 16;
+/// Each wave after the first adds this share of a zombie's first-wave speed.
+const WAVE_SPEEDUP: f32 = 0.1;
 /// The zombie match lasts this long, instead of Team Deathmatch's ten minutes.
 pub(super) const MATCH_SECONDS: u64 = 60 * 60;
 const FIRST_HANDLE: u64 = 0xC000_0000;
@@ -105,11 +109,19 @@ struct Dot {
 }
 
 impl Zombie {
-    /// Three in four shamble at 2 to 3 m/s, one in five walks at 3 to 4, one in twenty runs at 5 to 6.
-    fn pace(&self) -> f32 {
-        let kind = trait_of(self.seed, 5);
-        let base = if kind < 0.05 { 5. } else if kind < 0.25 { 3. } else { 2. };
-        base + trait_of(self.seed, 4)
+    /// In the first wave half shamble at 2 to 3 m/s, three in ten walk at 3 to 4, three in twenty hurry at 4 to 5 and
+    /// one in twenty runs at 6. Every later wave is faster by `WAVE_SPEEDUP` of that.
+    /// Dealt out, not rolled: every twenty consecutive zombies hold exactly this mix, so no wave is luckier.
+    fn pace(&self, wave: u32) -> f32 {
+        let slot = self.seed % 20 * 7 % 20;
+        let spread = |first: u32, count: u32| ((slot - first) as f32 + 0.5) / count as f32;
+        let base = match slot {
+            0 => 6.,
+            1..4 => 4. + spread(1, 3),
+            4..10 => 3. + spread(4, 6),
+            _ => 2. + spread(10, 10),
+        };
+        base * (1. + WAVE_SPEEDUP * wave.saturating_sub(1) as f32)
     }
 }
 
@@ -156,15 +168,22 @@ impl Zombies {
         (self.random % below.max(1) as u64) as usize
     }
 
-    /// A random point of the map away from every player; the farthest one if none is far enough.
-    fn spawn_point(&mut self, points: &[[f32; 3]], players: &[(usize, [f32; 3])]) -> Option<[f32; 3]> {
+    /// A random point of the map away from every player and that `hidden` accepts, preferably a near one. Where none
+    /// is found, one out of reach or else any far one; the farthest of all if none is far enough.
+    fn spawn_point(&mut self, points: &[[f32; 3]], players: &[(usize, [f32; 3])], hidden: impl Fn([f32; 3]) -> bool) -> Option<[f32; 3]> {
         let nearest = |at: [f32; 3]| players.iter().map(|&(_, player)| flat(at, player)).fold(f32::INFINITY, f32::min);
         let far: Vec<[f32; 3]> = points.iter().copied().filter(|&at| nearest(at) >= SPAWN_DISTANCE).collect();
         if far.is_empty() { return points.iter().copied().max_by(|a, b| nearest(*a).total_cmp(&nearest(*b))); }
-        let close: Vec<[f32; 3]> = far.iter().copied().filter(|&at| nearest(at) <= SPAWN_REACH).collect();
-        let choice = if close.is_empty() { far } else { close };
-        let index = self.roll(choice.len());
-        Some(choice[index])
+        let (close, distant): (Vec<[f32; 3]>, Vec<[f32; 3]>) = far.iter().copied().partition(|&at| nearest(at) <= SPAWN_REACH);
+        for pool in [&close, &distant] {
+            for _ in 0..SPAWN_SAMPLES.min(pool.len() * 4) {
+                let at = pool[self.roll(pool.len())];
+                if hidden(at) { return Some(at); }
+            }
+        }
+        let pool = if distant.is_empty() { close } else { distant };
+        let index = self.roll(pool.len());
+        Some(pool[index])
     }
 }
 
@@ -354,13 +373,16 @@ impl Instance {
         // A few per tick, so a wave does not arrive in one burst.
         for _ in 0..3 {
             if zombies.waiting == 0 || zombies.alive.iter().filter(|z| z.died_at.is_none()).count() >= MAX_ALIVE { break; }
-            // Some map points lie inside or against models: try a few for one with room around it.
-            let mut chosen = None;
+            // Some map points lie inside or against models: try a few for one with room around it that nobody sees.
+            let hidden = |at: [f32; 3]| collision.as_ref()
+                .is_none_or(|collision| players.iter().all(|&(_, player)| !in_sight(collision, player, at)));
+            let (mut chosen, mut chosen_has_room) = (None, false);
             for _ in 0..8 {
-                let Some(mut at) = zombies.spawn_point(&points, &players) else { break };
+                let Some(mut at) = zombies.spawn_point(&points, &players, hidden) else { break };
                 if let Some(snapped) = mesh.and_then(|mesh| mesh.snap(at)) { at = snapped; }
-                chosen = Some(at);
-                if collision.as_ref().is_none_or(|collision| has_room(collision, at)) { break; }
+                let room = collision.as_ref().is_none_or(|collision| has_room(collision, at));
+                if room || !chosen_has_room { (chosen, chosen_has_room) = (Some(at), room); }
+                if room && hidden(at) { break; }
             }
             let Some(position) = chosen else { break };
             let entity = Id { low: FIRST_HANDLE + u64::from(zombies.serial), ..LOCAL_PLAYER };
@@ -393,6 +415,7 @@ impl Instance {
         }
 
         let mut bites = Vec::new();
+        let wave = zombies.wave;
         for zombie in zombies.alive.iter_mut().filter(|z| z.died_at.is_none()) {
             let dt = now.saturating_sub(zombie.moved_at) as f32 / 1000.;
             zombie.moved_at = now;
@@ -418,7 +441,7 @@ impl Instance {
                 }
                 continue;
             }
-            let step = zombie.pace() * dt;
+            let step = zombie.pace(wave) * dt;
             crate::game::practice_horde::advance(&mut zombie.position, &mut zombie.path, step);
             let closest = |list: &mut dyn Iterator<Item = (usize, [f32; 3])>| list
                 .min_by(|a, b| flat(zombie.position, a.1).total_cmp(&flat(zombie.position, b.1)));
@@ -460,7 +483,7 @@ impl Instance {
                     if !path.is_empty() {
                         zombie.path = path;
                         zombie.plan_id += 1;
-                        let mut next = MotionPlan::through(zombie.entity, zombie.plan_id, zombie.position, &zombie.path, zombie.pace(), zombie.heading, None);
+                        let mut next = MotionPlan::through(zombie.entity, zombie.plan_id, zombie.position, &zombie.path, zombie.pace(wave), zombie.heading, None);
                         next.motion_group = 1;
                         plan = Some(next);
                     }
@@ -513,7 +536,7 @@ impl Instance {
                 if !path.is_empty() {
                     zombie.path = path;
                     zombie.plan_id += 1;
-                    let mut next = MotionPlan::through(zombie.entity, zombie.plan_id, zombie.position, &zombie.path, zombie.pace(), zombie.heading, None);
+                    let mut next = MotionPlan::through(zombie.entity, zombie.plan_id, zombie.position, &zombie.path, zombie.pace(wave), zombie.heading, None);
                     next.motion_group = 1;
                     plan = Some(next);
                 }

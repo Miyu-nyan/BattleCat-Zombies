@@ -246,15 +246,49 @@ async fn ten_kills_without_dying_give_ten_seconds_of_adrenaline() {
 }
 
 #[test]
-fn most_zombies_are_slow_some_walk_and_a_few_run() {
-    let mut bands = [0; 3];
+fn zombie_speeds_are_mixed_and_rise_with_the_wave() {
+    let zombie = |seed| Zombie { entity: LOCAL_PLAYER, position: [0.; 3], heading: 0., health: HEALTH, path: Vec::new(), goal: [0.; 3], born_at: 0,
+        anchor: ([0.; 3], 0), seed, plan_id: 0, moved_at: 0, planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 };
+    let mut bands = [0; 4];
     for seed in 0..4000 {
-        let pace = Zombie { entity: LOCAL_PLAYER, position: [0.; 3], heading: 0., health: HEALTH, path: Vec::new(), goal: [0.; 3], born_at: 0,
-            anchor: ([0.; 3], 0), seed, plan_id: 0, moved_at: 0, planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 }.pace();
-        let band = match pace { p if (2. ..=3.).contains(&p) => 0, p if (3. ..=4.).contains(&p) => 1, p if (5. ..=6.).contains(&p) => 2, p => panic!("{p}") };
+        let pace = zombie(seed).pace(1);
+        let band = match pace { p if p == 6. => 3, p if (2. ..=3.).contains(&p) => 0, p if (3. ..=4.).contains(&p) => 1,
+            p if (4. ..=5.).contains(&p) => 2, p => panic!("{p}") };
         bands[band] += 1;
+        assert!((zombie(seed).pace(6) - pace * 1.5).abs() < 0.001);
     }
-    assert!((2900..3100).contains(&bands[0]) && (700..900).contains(&bands[1]) && (140..260).contains(&bands[2]), "{bands:?}");
+    assert!((1880..2120).contains(&bands[0]) && (1100..1300).contains(&bands[1]) && (520..680).contains(&bands[2])
+        && (150..250).contains(&bands[3]), "{bands:?}");
+    // The first six waves, by zombie number: each has its share of fast ones, and each is faster than the one before.
+    let (mut seed, mut last) = (1, 0.);
+    for wave in 1..=6 {
+        let paces: Vec<f32> = (seed..seed + wave_size(wave)).map(|seed| zombie(seed).pace(1)).collect();
+        seed += wave_size(wave);
+        let fast = paces.iter().filter(|&&pace| pace >= 4.).count() as f32 / paces.len() as f32;
+        assert!((0.14..=0.26).contains(&fast), "wave {wave}: {fast}");
+        let average = paces.iter().sum::<f32>() / paces.len() as f32 * (1. + WAVE_SPEEDUP * (wave - 1) as f32);
+        println!("wave {wave} average {average:.2}");
+        assert!(average > last * 1.04, "wave {wave}: {average} after {last}");
+        last = average;
+    }
+}
+
+#[test]
+fn zombies_spawn_where_no_player_looks_and_near_if_they_can() {
+    let build_points: Vec<[f32; 3]> = (0..100).map(|x| [x as f32, 0., 0.]).collect();
+    let players = [(0, [0.; 3])];
+    let mut zombies = Zombies { template: LOCAL_PLAYER, faction: LOCAL_PLAYER, wave: 1, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(),
+        boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0, alive: Vec::new(), viewers: HashSet::new(), random: 7,
+        started: crate::game::time::now() };
+    for _ in 0..50 {
+        // Hidden: every second metre.
+        let at = zombies.spawn_point(&build_points, &players, |at| at[0] as u32 % 2 == 0).unwrap();
+        assert!(at[0] as u32 % 2 == 0 && (SPAWN_DISTANCE..=SPAWN_REACH).contains(&at[0]), "{at:?}");
+        // Nothing hidden nearby: farther out.
+        let at = zombies.spawn_point(&build_points, &players, |at| at[0] > 50.).unwrap();
+        assert!(at[0] > 50., "{at:?}");
+        assert!(zombies.spawn_point(&build_points, &players, |_| false).unwrap()[0] > SPAWN_REACH);
+    }
 }
 
 #[tokio::test]
