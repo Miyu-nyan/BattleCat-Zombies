@@ -690,6 +690,11 @@ impl Player {
         })
     }
 
+    /// Zombie co-op hands out weapons itself, whatever loadout the player chose.
+    pub(super) fn force_loadout(&mut self, build: &Build, loadout: &content::Loadout, ids: &mut IdTable) -> anyhow::Result<Vec<u8>> {
+        self.grant(build, loadout, true, ids)
+    }
+
     fn grant(&mut self, build: &Build, loadout: &content::Loadout, preset: bool, ids: &mut IdTable) -> anyhow::Result<Vec<u8>> {
         let granted = self.inventory.grant_with_flags(build, LOCAL_PLAYER, loadout, super::inventory::ItemFlags { preset, borrowed: false }, ids)?;
         self.loadout_contents = Some(loadout.clone());

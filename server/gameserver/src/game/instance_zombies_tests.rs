@@ -40,6 +40,7 @@ fn game(players: usize, name: &str) -> (Instance, Vec<Receiver<Outgoing>>) {
     let mut instance = Instance { match_flow: Some(flow),
         ..Instance::new(1, None, seats, Duration::from_millis(33), Arc::new(Mutex::new(status)), log, instances) };
     instance.zombies = Zombies::new(crate::build::season3(), "tdm");
+    instance.zombies.as_mut().unwrap().power_up_chance = 0;
     (instance, queues)
 }
 
@@ -90,7 +91,9 @@ async fn every_player_is_told_the_same_zombies_and_waves_grow_by_ten() {
         skip(&mut instance, DESPAWN_MS);
         skip(&mut instance, WAVE_PAUSE_MS);
     }
-    let sent: Vec<usize> = queues.iter_mut().map(|queue| opcodes(queue).len()).collect();
+    let events = &crate::build::season3().events;
+    let zombie_events = [u32::from(events.create_npc), u32::from(events.npc_motion_plan.unwrap())];
+    let sent: Vec<usize> = queues.iter_mut().map(|queue| opcodes(queue).iter().filter(|opcode| zombie_events.contains(opcode)).count()).collect();
     assert!(sent[0] > 100 && sent.iter().all(|&count| count == sent[0]), "{sent:?}");
 }
 
@@ -248,7 +251,7 @@ async fn ten_kills_without_dying_give_ten_seconds_of_adrenaline() {
 #[test]
 fn zombie_speeds_are_mixed_and_rise_with_the_wave() {
     let zombie = |seed| Zombie { entity: LOCAL_PLAYER, position: [0.; 3], heading: 0., health: HEALTH, path: Vec::new(), goal: [0.; 3], born_at: 0,
-        anchor: ([0.; 3], 0), seed, plan_id: 0, moved_at: 0, planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 };
+        anchor: ([0.; 3], 0), seed, plan_id: 0, moved_at: 0, planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0, boss: false };
     let mut bands = [0; 4];
     for seed in 0..4000 {
         let pace = zombie(seed).pace(1);
@@ -277,9 +280,10 @@ fn zombie_speeds_are_mixed_and_rise_with_the_wave() {
 fn zombies_spawn_where_no_player_looks_and_near_if_they_can() {
     let build_points: Vec<[f32; 3]> = (0..100).map(|x| [x as f32, 0., 0.]).collect();
     let players = [(0, [0.; 3])];
-    let mut zombies = Zombies { template: LOCAL_PLAYER, faction: LOCAL_PLAYER, wave: 1, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(),
+    let mut zombies = Zombies { template: LOCAL_PLAYER, faction: LOCAL_PLAYER, wave: 2, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(),
         boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0, alive: Vec::new(), viewers: HashSet::new(), random: 7,
-        started: crate::game::time::now() };
+        started: crate::game::time::now(), insta_kill_until: 0, endless_until: 0, next_refill: 0, nuking: false, power_up_chance: 0, boss_due: None,
+        unarmed: HashSet::new() };
     for _ in 0..50 {
         // Hidden: every second metre.
         let at = zombies.spawn_point(&build_points, &players, |at| at[0] as u32 % 2 == 0).unwrap();
@@ -416,4 +420,91 @@ async fn a_stunned_zombie_neither_walks_nor_bites_and_its_kill_charges_the_ultim
     let held = player.inventory.held_weapon().unwrap();
     instance.hurt_zombie(0, entity, held.item_type, at, at, TargetPart::Body, HEALTH, None);
     assert!(instance.members[0].member.gameplay.as_ref().unwrap().player.abilities.ultimate_charge > before);
+}
+
+/// Runs to the given wave, killing every zombie of the waves before it.
+fn reach_wave(instance: &mut Instance, wave: u32) {
+    skip(instance, 0);
+    skip(instance, FIRST_WAVE_DELAY_MS);
+    while instance.zombies.as_ref().unwrap().wave < wave {
+        for _ in 0..40 {
+            kill_all(instance);
+            skip(instance, 1);
+        }
+        kill_all(instance);
+        skip(instance, DESPAWN_MS);
+        skip(instance, WAVE_PAUSE_MS);
+    }
+    for _ in 0..20 { skip(instance, 1); }
+}
+
+fn held(instance: &Instance, index: usize) -> Id {
+    instance.members[index].member.gameplay.as_ref().unwrap().player.loadout_contents.as_ref().unwrap().id
+}
+
+#[tokio::test]
+async fn weapons_improve_every_four_waves_and_the_fifth_brings_a_boss() {
+    let (mut instance, _queues) = game(2, "tiers");
+    reach_wave(&mut instance, 1);
+    let tier = |wave: u32, id: Id| WEAPON_TIERS[((wave - 1) / WEAPON_WAVES) as usize].iter().any(|&guid| Id::from_guid(guid).unwrap() == id);
+    assert!(tier(1, held(&instance, 0)) && tier(1, held(&instance, 1)));
+    assert!(instance.zombies.as_ref().unwrap().alive.iter().all(|zombie| !zombie.boss && zombie.health == HEALTH));
+    reach_wave_from(&mut instance, 5);
+    assert!(tier(5, held(&instance, 0)) && tier(5, held(&instance, 1)));
+    let zombies = instance.zombies.as_ref().unwrap();
+    let bosses: Vec<f32> = zombies.alive.iter().filter(|zombie| zombie.boss).map(|zombie| zombie.health).collect();
+    assert_eq!(bosses, [HEALTH * 1.2 * BOSS_HEALTH * 2.]);
+    assert!(zombies.alive.iter().filter(|zombie| !zombie.boss).all(|zombie| (zombie.health - HEALTH * 1.2).abs() < 0.01));
+}
+
+/// `reach_wave` for a match already under way.
+fn reach_wave_from(instance: &mut Instance, wave: u32) {
+    while instance.zombies.as_ref().unwrap().wave < wave {
+        kill_all(instance);
+        instance.zombies.as_mut().unwrap().waiting = 0;
+        instance.zombies.as_mut().unwrap().boss_due = None;
+        skip(instance, DESPAWN_MS);
+        skip(instance, WAVE_PAUSE_MS);
+    }
+    for _ in 0..20 { skip(instance, 1); }
+}
+
+#[tokio::test]
+async fn power_ups_work_for_the_team_and_spare_the_boss() {
+    let (mut instance, _queues) = game(2, "power");
+    reach_wave(&mut instance, 1);
+    reach_wave_from(&mut instance, 5);
+    let living = alive(&instance) as u32;
+    instance.zombie_power_up(1, PowerUp::Nuke);
+    assert_eq!(alive(&instance), 1, "only the boss stands");
+    assert_eq!(instance.members[1].member.stats.kills, living as i32 - 1);
+    let boss = instance.zombies.as_ref().unwrap().alive.iter().find(|zombie| zombie.boss).unwrap();
+    let (entity, at, health) = (boss.entity, boss.position, boss.health);
+    instance.zombie_power_up(0, PowerUp::InstaKill);
+    instance.hurt_zombie(0, entity, Id::NULL, at, at, TargetPart::Body, 1., None);
+    assert_eq!(instance.zombies.as_ref().unwrap().alive.iter().find(|zombie| zombie.boss).unwrap().health, health - 1.);
+    for _ in 0..3 { skip(&mut instance, 1); }
+    let other = instance.zombies.as_ref().unwrap().alive.iter().find(|zombie| !zombie.boss && zombie.died_at.is_none()).map(|zombie| zombie.entity).unwrap();
+    instance.hurt_zombie(0, other, Id::NULL, at, at, TargetPart::Body, 1., None);
+    assert!(instance.zombies.as_ref().unwrap().alive.iter().find(|zombie| zombie.entity == other).unwrap().died_at.is_some());
+
+    let weapon = instance.members[0].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
+    instance.zombie_power_up(0, PowerUp::EndlessMagazine);
+    instance.members[0].member.gameplay.as_mut().unwrap().player.inventory.take_rounds(
+        crate::content::get().weapon_group(weapon.item_type).unwrap(), 1000);
+    skip(&mut instance, REFILL_MS);
+    let after = instance.members[0].member.gameplay.as_ref().unwrap().player.inventory.held_weapon().unwrap();
+    assert_eq!(after.ammo.clip, after.capacity);
+}
+
+#[tokio::test]
+async fn the_dead_return_with_the_next_wave() {
+    let (mut instance, _queues) = game(2, "revive");
+    reach_wave(&mut instance, 1);
+    let feet = instance.members[1].member.gameplay.as_ref().unwrap().player.position.position;
+    instance.damage_player(1, 1, Id::NULL, PlayerHit { origin: feet, impact: feet, part: TargetPart::Body,
+        amount: f32::INFINITY, rewind: 0, melee: false, hard_headed: false });
+    assert!(instance.members[1].member.gameplay.as_ref().unwrap().dead());
+    reach_wave_from(&mut instance, 2);
+    assert!(instance.members[1].member.gameplay.as_ref().unwrap().player.alive());
 }

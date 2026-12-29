@@ -20,6 +20,32 @@ const WAVE_GROWTH: u32 = 10;
 /// The original horde script never has more than this many alive; the rest of a wave follows as they die.
 const MAX_ALIVE: usize = 30;
 const HEALTH: f32 = 160.;
+/// Each wave after the first adds this share of the first wave's health.
+const HEALTH_GROWTH: f32 = 0.05;
+/// In the first wave zombies start this much farther away.
+const FIRST_SPAWN_DISTANCE: f32 = 25.;
+const FIRST_SPAWN_REACH: f32 = 55.;
+/// Every this many waves a boss comes, and the players get the next weapons.
+const BOSS_WAVES: u32 = 5;
+const WEAPON_WAVES: u32 = 4;
+/// A boss has this many times a zombie's health for each player, hits this hard and walks at this pace.
+const BOSS_HEALTH: f32 = 10.;
+const BOSS_DAMAGE: f32 = 75.;
+const BOSS_PACE: f32 = 3.;
+/// The chance in a hundred that a kill brings a power-up, and how long the timed ones last.
+const POWER_UP_CHANCE: usize = 3;
+const POWER_UP_MS: u64 = 15_000;
+const REFILL_MS: u64 = 200;
+/// The ranked (Defuse) preset loadouts by strength: pistols, SMGs and shotguns, rifles; then the LMG presets.
+const WEAPON_TIERS: [&[&str]; 4] = [
+    &["E514ACF966D691000004AA883EB898BE", "E514ACF966D66C83000DC52276F134A9", "E514ACF966D66C82000DC51A00847793",
+        "E514ACF966D690DE0004AA87EE5D5B2E"],
+    &["E514ACF966D6962C0004AAA3B564155B", "E514ACF966D696D20004AAA94505C0D5", "E514ACF966D698CE0004AAAFAC878680",
+        "E514ACF966D698FB0004AAB5EF3470E0", "E514ACF966D69A7E0004AABB5E19CD76"],
+    &["E514ACF966D69BFF0004AADB8401792E", "E514ACF966D69BDA0004AAD32011A309", "E514ACF966D69C5A0004AAE1B8540028",
+        "E514ACF966D69DAA0004AAF5D34356E1"],
+    &["0557F87B668B891F00053C48EBE4FBEF", "0557F87B668B8BD500053C561411D0D2", "0557F87B668C9C8E000A57D9064545A2"],
+];
 /// Kills without dying that earn a speed boost, and how long it lasts.
 const STREAK: u32 = 10;
 const BOOST_MS: u64 = 10_000;
@@ -94,6 +120,7 @@ struct Zombie {
     retreating: bool,
     /// Stunned or blinded until then: it neither walks nor bites.
     stunned_until: u64,
+    boss: bool,
 }
 
 /// Fire or a shock wire that keeps hurting one zombie.
@@ -113,6 +140,8 @@ impl Zombie {
     /// one in twenty runs at 6. Every later wave is faster by `WAVE_SPEEDUP` of that.
     /// Dealt out, not rolled: every twenty consecutive zombies hold exactly this mix, so no wave is luckier.
     fn pace(&self, wave: u32) -> f32 {
+        let faster = 1. + WAVE_SPEEDUP * wave.saturating_sub(1) as f32;
+        if self.boss { return BOSS_PACE * faster; }
         let slot = self.seed % 20 * 7 % 20;
         let spread = |first: u32, count: u32| ((slot - first) as f32 + 0.5) / count as f32;
         let base = match slot {
@@ -121,9 +150,12 @@ impl Zombie {
             4..10 => 3. + spread(4, 6),
             _ => 2. + spread(10, 10),
         };
-        base * (1. + WAVE_SPEEDUP * wave.saturating_sub(1) as f32)
+        base * faster
     }
 }
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum PowerUp { InstaKill, Nuke, EndlessMagazine }
 
 pub(super) struct Zombies {
     template: Id,
@@ -145,9 +177,28 @@ pub(super) struct Zombies {
     viewers: HashSet<usize>,
     random: u64,
     started: Instant,
+    insta_kill_until: u64,
+    endless_until: u64,
+    next_refill: u64,
+    /// While a nuke's kills are counted, which bring no power-ups.
+    nuking: bool,
+    /// `POWER_UP_CHANCE`; tests turn it off, so that no kill of theirs brings one by luck.
+    power_up_chance: usize,
+    /// A boss that has yet to spawn, with the health it has left.
+    boss_due: Option<f32>,
+    /// Players whose weapons could not be handed out, so that it is not tried every tick.
+    unarmed: HashSet<usize>,
 }
 
 fn wave_size(wave: u32) -> u32 { FIRST_WAVE + WAVE_GROWTH * (wave - 1) }
+
+fn wave_health(wave: u32) -> f32 { HEALTH * (1. + HEALTH_GROWTH * wave.saturating_sub(1) as f32) }
+
+/// The preset a player carries in this wave; players of one match differ where the tier has enough.
+fn wave_loadout(wave: u32, conn: usize) -> Option<&'static crate::content::Loadout> {
+    let tier = WEAPON_TIERS[(wave.saturating_sub(1) / WEAPON_WAVES).min(WEAPON_TIERS.len() as u32 - 1) as usize];
+    crate::content::get().loadout(Id::from_guid(tier[conn % tier.len()]).ok()?)
+}
 
 fn flat(a: [f32; 3], b: [f32; 3]) -> f32 { (a[0] - b[0]).hypot(a[2] - b[2]) }
 
@@ -158,7 +209,8 @@ impl Zombies {
         let started = crate::game::time::now();
         let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
         Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
-            alive: Vec::new(), viewers: HashSet::new(), random, started })
+            alive: Vec::new(), viewers: HashSet::new(), random, started, insta_kill_until: 0, endless_until: 0, next_refill: 0,
+            nuking: false, power_up_chance: POWER_UP_CHANCE, boss_due: None, unarmed: HashSet::new() })
     }
 
     fn roll(&mut self, below: usize) -> usize {
@@ -171,10 +223,11 @@ impl Zombies {
     /// A random point of the map away from every player and that `hidden` accepts, preferably a near one. Where none
     /// is found, one out of reach or else any far one; the farthest of all if none is far enough.
     fn spawn_point(&mut self, points: &[[f32; 3]], players: &[(usize, [f32; 3])], hidden: impl Fn([f32; 3]) -> bool) -> Option<[f32; 3]> {
+        let (min, reach) = if self.wave <= 1 { (FIRST_SPAWN_DISTANCE, FIRST_SPAWN_REACH) } else { (SPAWN_DISTANCE, SPAWN_REACH) };
         let nearest = |at: [f32; 3]| players.iter().map(|&(_, player)| flat(at, player)).fold(f32::INFINITY, f32::min);
-        let far: Vec<[f32; 3]> = points.iter().copied().filter(|&at| nearest(at) >= SPAWN_DISTANCE).collect();
+        let far: Vec<[f32; 3]> = points.iter().copied().filter(|&at| nearest(at) >= min).collect();
         if far.is_empty() { return points.iter().copied().max_by(|a, b| nearest(*a).total_cmp(&nearest(*b))); }
-        let (close, distant): (Vec<[f32; 3]>, Vec<[f32; 3]>) = far.iter().copied().partition(|&at| nearest(at) <= SPAWN_REACH);
+        let (close, distant): (Vec<[f32; 3]>, Vec<[f32; 3]>) = far.iter().copied().partition(|&at| nearest(at) <= reach);
         for pool in [&close, &distant] {
             for _ in 0..SPAWN_SAMPLES.min(pool.len() * 4) {
                 let at = pool[self.roll(pool.len())];
@@ -330,8 +383,15 @@ impl Instance {
             zombies.next_wave_at = None;
             zombies.wave += 1;
             zombies.waiting = wave_size(zombies.wave);
+            if zombies.wave % BOSS_WAVES == 0 {
+                zombies.boss_due = Some(wave_health(zombies.wave) * BOSS_HEALTH * viewers.len().max(1) as f32);
+                zombies.waiting += 1;
+            }
+            self.revive_zombie_players();
             self.log.event("zombie-wave", serde_json::json!({"instance": self.id, "wave": zombies.wave, "zombies": zombies.waiting}));
         }
+
+        self.arm_zombie_players(&mut zombies, &viewers, now);
 
         // Dying ends the streak and the boost.
         for &index in &viewers {
@@ -388,7 +448,8 @@ impl Instance {
             let entity = Id { low: FIRST_HANDLE + u64::from(zombies.serial), ..LOCAL_PLAYER };
             zombies.serial += 1;
             zombies.waiting -= 1;
-            let zombie = Zombie { entity, position, heading: 0., health: HEALTH, path: Vec::new(), goal: position, born_at: now, anchor: (position, now),
+            let boss = zombies.boss_due.take();
+            let zombie = Zombie { entity, position, heading: 0., health: boss.unwrap_or(wave_health(zombies.wave)), boss: boss.is_some(), path: Vec::new(), goal: position, born_at: now, anchor: (position, now),
                 seed: zombies.serial, plan_id: 0, moved_at: now,
                 planned_at: 0, next_bite_at: 0, bite: None, died_at: None, dot: None, retreating: false, stunned_until: 0 };
             self.zombie_broadcast(&viewers, |member| {
@@ -408,6 +469,9 @@ impl Instance {
             (now >= zombie.anchor.1 + STUCK_MS).then_some(zombie.entity)
         }).collect();
         for &entity in &stuck {
+            if let Some(boss) = zombies.alive.iter().find(|zombie| zombie.entity == entity && zombie.boss) {
+                zombies.boss_due = Some(boss.health);
+            }
             zombies.alive.retain(|zombie| zombie.entity != entity);
             zombies.waiting += 1;
             self.zombie_broadcast(&viewers, |member| events::remove_entity(member.build, entity, &member.ids));
@@ -425,7 +489,7 @@ impl Instance {
                     zombie.bite = None;
                     if visible.iter().any(|&(index, position)| index == victim && flat(zombie.position, position) <= MELEE_RANGE + MELEE_SLACK
                         && (zombie.position[1] - position[1]).abs() < 2.) {
-                        bites.push((victim, zombie.entity, zombie.position));
+                        bites.push((victim, zombie.entity, zombie.position, if zombie.boss { BOSS_DAMAGE } else { MELEE_DAMAGE }));
                     }
                 }
                 continue;
@@ -569,16 +633,16 @@ impl Instance {
             self.hurt_zombie(source, entity, dot.weapon, dot.origin, above(at, BODY_HEIGHT), TargetPart::Body, dot.damage, None);
         }
 
-        for (victim, source, from) in bites {
+        for (victim, source, from, amount) in bites {
             let Some(gameplay) = self.members[victim].member.gameplay.as_ref().filter(|g| g.player.alive()) else { continue };
             let impact = gameplay.player.position.position;
             let health = gameplay.player.health;
             self.zombie_broadcast(&[victim], |member| damage_feedback::Hit { source, target: LOCAL_PLAYER, weapon: Id::NULL,
-                origin: from, position: impact, part: TargetPart::Body, damage: MELEE_DAMAGE,
-                health_lost: MELEE_DAMAGE.min(health).ceil() as i32, killed: false }.message(member.build, &mut member.ids));
+                origin: from, position: impact, part: TargetPart::Body, damage: amount,
+                health_lost: amount.min(health).ceil() as i32, killed: false }.message(member.build, &mut member.ids));
             // The match's own damage and death handling, so health, death screen and respawn work as usual.
             self.damage_player(victim, victim, Id::NULL, PlayerHit { origin: from, impact, part: TargetPart::Body,
-                amount: MELEE_DAMAGE, rewind: 0, melee: false, hard_headed: false });
+                amount, rewind: 0, melee: false, hard_headed: false });
         }
     }
 
@@ -630,6 +694,7 @@ impl Instance {
             return;
         };
         let previous = zombie.health.ceil() as i32;
+        let damage = if now < zombies.insta_kill_until && !zombie.boss { zombie.health } else { damage };
         let applied = damage.min(zombie.health);
         zombie.health -= applied;
         let (health, killed) = (zombie.health.ceil() as i32, zombie.health <= 0.);
@@ -676,7 +741,84 @@ impl Instance {
                 if !frames.is_empty() { self.members[source].send(("zombie-ammo", frames), &self.log); }
             }
         }
+        let power_up = (killed && !zombies.nuking && zombies.roll(100) < zombies.power_up_chance).then(|| zombies.roll(3));
         self.zombies = Some(zombies);
+        match power_up {
+            Some(0) => self.zombie_power_up(source, PowerUp::InstaKill),
+            Some(1) => self.zombie_power_up(source, PowerUp::Nuke),
+            Some(_) => self.zombie_power_up(source, PowerUp::EndlessMagazine),
+            None => {}
+        }
+    }
+
+    /// A power-up counts for the whole team. The nuke kills every living zombie but a boss, for the player who got it.
+    pub(super) fn zombie_power_up(&mut self, source: usize, power_up: PowerUp) {
+        let Some(zombies) = self.zombies.as_mut() else { return };
+        let now = crate::game::time::since(zombies.started).as_millis() as u64;
+        self.log.event("zombie-power-up", serde_json::json!({"instance": self.id, "kind": format!("{power_up:?}")}));
+        match power_up {
+            PowerUp::InstaKill => zombies.insta_kill_until = now + POWER_UP_MS,
+            PowerUp::EndlessMagazine => zombies.endless_until = now + POWER_UP_MS,
+            PowerUp::Nuke => {
+                zombies.nuking = true;
+                let targets: Vec<(Id, [f32; 3])> = zombies.alive.iter().filter(|z| z.died_at.is_none() && !z.boss)
+                    .map(|z| (z.entity, z.position)).collect();
+                for (entity, at) in targets {
+                    self.hurt_zombie(source, entity, Id::NULL, at, above(at, BODY_HEIGHT), TargetPart::Body, f32::MAX, None);
+                }
+                if let Some(zombies) = self.zombies.as_mut() { zombies.nuking = false; }
+            }
+        }
+    }
+
+    /// The dead come back when a new wave starts, as long as somebody survived to see it.
+    fn revive_zombie_players(&mut self) {
+        for index in 0..self.members.len() {
+            if !self.members[index].member.gameplay.as_ref().is_some_and(|gameplay| gameplay.spawned() && gameplay.dead()) { continue; }
+            self.choose_respawn(index);
+            let seat = &mut self.members[index];
+            let member = &mut seat.member;
+            let now = member.server_clock();
+            let Some(gameplay) = member.gameplay.as_mut() else { continue };
+            match gameplay.respawn_chosen(member.build, &mut member.ids, now) {
+                Ok(frames) => {
+                    gameplay.died_at = None;
+                    seat.send(("zombie-revive", frames), &self.log);
+                }
+                Err(error) => self.log.event("zombie-revive-failed", serde_json::json!({"conn": member.conn(), "error": format!("{error:#}")})),
+            }
+        }
+    }
+
+    /// Gives every living player the wave's weapons, also after they chose others, and keeps magazines full while
+    /// that power-up runs.
+    fn arm_zombie_players(&mut self, zombies: &mut Zombies, viewers: &[usize], now: u64) {
+        let refill = now < zombies.endless_until && now >= zombies.next_refill;
+        if refill { zombies.next_refill = now + REFILL_MS; }
+        for &index in viewers {
+            let member = &mut self.members[index].member;
+            let (conn, build) = (member.conn(), member.build);
+            let Some(gameplay) = member.gameplay.as_mut().filter(|gameplay| gameplay.player.alive()) else { continue };
+            let player = &mut gameplay.player;
+            let mut frames = Vec::new();
+            let mut armed = false;
+            if let Some(loadout) = wave_loadout(zombies.wave, conn)
+                && player.loadout_contents.as_ref() != Some(loadout) && !zombies.unarmed.contains(&conn) {
+                match player.force_loadout(build, loadout, &mut member.ids) {
+                    Ok(granted) => { frames = granted; armed = true; }
+                    Err(error) => {
+                        zombies.unarmed.insert(conn);
+                        self.log.event("zombie-weapons-failed", serde_json::json!({"conn": conn, "error": format!("{error:#}")}));
+                    }
+                }
+            }
+            if refill {
+                player.inventory.refill_magazines();
+                frames.extend(crate::game::inventory::ammo_snapshot(build, LOCAL_PLAYER, &player.inventory.ammunition(), &member.ids));
+            }
+            if !frames.is_empty() { self.members[index].send(("zombie-weapons", frames), &self.log); }
+            if armed { self.show(index); }
+        }
     }
 
     /// Stuns or blinds the zombies that `covered` accepts.
