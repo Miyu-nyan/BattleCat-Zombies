@@ -283,7 +283,7 @@ fn zombies_spawn_where_no_player_looks_and_near_if_they_can() {
     let mut zombies = Zombies { template: LOCAL_PLAYER, faction: LOCAL_PLAYER, wave: 2, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(),
         boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0, alive: Vec::new(), viewers: HashSet::new(), random: 7,
         started: crate::game::time::now(), insta_kill_until: 0, endless_until: 0, next_refill: 0, nuking: false, power_up_chance: 0, boss_due: None,
-        unarmed: HashSet::new() };
+        unarmed: HashSet::new(), fortified: HashMap::new() };
     for _ in 0..50 {
         // Hidden: every second metre.
         let at = zombies.spawn_point(&build_points, &players, |at| at[0] as u32 % 2 == 0).unwrap();
@@ -507,4 +507,22 @@ async fn the_dead_return_with_the_next_wave() {
     assert!(instance.members[1].member.gameplay.as_ref().unwrap().dead());
     reach_wave_from(&mut instance, 2);
     assert!(instance.members[1].member.gameplay.as_ref().unwrap().player.alive());
+}
+
+#[tokio::test]
+async fn bosses_hit_harder_each_time_and_health_grows_every_ten_waves() {
+    assert_eq!([5, 10, 15, 20, 40].map(boss_damage), [35., 50., 75., 75., 75.]);
+    let (mut instance, _queues) = game(1, "health");
+    let maximum = |instance: &Instance| {
+        let player = &instance.members[0].member.gameplay.as_ref().unwrap().player;
+        (player.maximum_health(crate::build::season3()), player.health)
+    };
+    reach_wave(&mut instance, 1);
+    let (base, _) = maximum(&instance);
+    reach_wave_from(&mut instance, 9);
+    assert_eq!(maximum(&instance).0, base);
+    reach_wave_from(&mut instance, 10);
+    assert_eq!(maximum(&instance), (base + 30., base + 30.));
+    reach_wave_from(&mut instance, 20);
+    assert_eq!(maximum(&instance).0, base + 60.);
 }

@@ -117,6 +117,11 @@ impl Proxy {
         self.ask(&format!("match-joinable {id} {}", if joinable { "1" } else { "0" })).await.map(drop)
     }
 
+    /// A line from the server in the match's chat.
+    pub async fn announce(&self, id: &str, text: &str) -> anyhow::Result<()> {
+        self.ask(&format!("chat-announce {id} {text}")).await.map(drop)
+    }
+
     /// Experience earned so far in a match a player hosts, which the server pays out if their PC disappears.
     pub fn report_progress(&self, id: &str, players: serde_json::Value) {
         if let Console::Link { link, .. } = &self.console && link.is_connected() {

@@ -130,6 +130,8 @@ function createCommands({ state, settings, log }) {
     if (verb === "match-report" && args.length === 3) return state.allocations.report(args[0], args[1], args[2]);
     if (verb === "match-joinable" && args.length === 2 && ["0", "1", "true", "false"].includes(args[1]))
       return state.allocations.reportJoinable(args[0], args[1] === "1" || args[1] === "true");
+    if (verb === "chat-announce" && args.length >= 2)
+      return state.chat.announce(args[0], args.slice(1).join(" "));
     if (verb === "match-stop" && args.length === 1) return state.allocations.stop(args[0]);
     if (verb === "lobby-vote" && args.length === 4)
       return state.matchmaking.vote(args[0], args[1], args[2], Number(args[3]));

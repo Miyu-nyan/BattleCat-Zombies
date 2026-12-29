@@ -98,3 +98,13 @@ test("chat rejects malformed messages and bounds publication rate", () => {
   chat.handle(1, string(room("qcA")), a);
   assert.equal(chat.rooms.size, 0);
 });
+
+test("a server announcement reaches each player of that match once", () => {
+  const { chat, player } = setup();
+  const a = player("1", 0), b = player("2", 0), foreign = player("3", 0, otherMatch);
+  for (const peer of [a, b]) for (const type of ["pvpAll", "pvpA", "qcA"]) chat.handle(0, join(room(type), peer.token), peer);
+  chat.handle(0, join(`system_pvpAll_${otherMatch}`, foreign.token), foreign);
+  assert.deepEqual(chat.announce(match, "[Zombies] NUKE!"), { recipients: 2 });
+  assert.deepEqual([a.messages.length, b.messages.length, foreign.messages.length], [1, 1, 0]);
+  assert.ok(a.messages[0].includes("[Zombies] NUKE!") && a.messages[0].includes("ZOMBIES"));
+});

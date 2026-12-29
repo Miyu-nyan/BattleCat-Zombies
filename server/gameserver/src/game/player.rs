@@ -71,6 +71,8 @@ pub struct Player {
     health_bonus: i32,
     /// What Lum Hunt's power-ups add: health to the maximum, damage and fire rate to every weapon.
     power_up_health: i32,
+    /// Zombie co-op's lasting bonus for surviving.
+    zombie_health: i32,
     pub(super) power_up_weapon: crate::build::CombatBonus,
     /// The server clock of the latest damage, and up to which regeneration has been applied.
     damaged_at: u64,
@@ -152,7 +154,7 @@ impl Player {
     pub fn new(refill: Option<Refill>, outfits: HashMap<Id, Id>) -> Self {
         let spawn = content::get().practice_zone.spawn;
         Self { phase: Phase::default(), input: None, input_history: super::input::History::default(), position: spawn, crouched: false,
-            health_bonus: 0, power_up_health: 0, power_up_weapon: Default::default(), godmode: false, infinite_ammo: false, aiming: false, damage_sequence: 0, trail: super::plausibility::Trail::default(), sprinting: false, streak: 0, revved_kills: 0, ads_destroyed_gadgets: 0, next_melee: 0, audible_until: 0, warning_graph: None, hijack_alert: None, revealed_by: Vec::new(), attackers: Vec::new(), arrivals: super::plausibility::Arrivals::default(), origin: spawn.position, health: INITIAL_HEALTH as f32, damaged_at: 0, regenerated_until: 0, incarnation: 0,
+            health_bonus: 0, power_up_health: 0, zombie_health: 0, power_up_weapon: Default::default(), godmode: false, infinite_ammo: false, aiming: false, damage_sequence: 0, trail: super::plausibility::Trail::default(), sprinting: false, streak: 0, revved_kills: 0, ads_destroyed_gadgets: 0, next_melee: 0, audible_until: 0, warning_graph: None, hijack_alert: None, revealed_by: Vec::new(), attackers: Vec::new(), arrivals: super::plausibility::Arrivals::default(), origin: spawn.position, health: INITIAL_HEALTH as f32, damaged_at: 0, regenerated_until: 0, incarnation: 0,
             position_correction: None, clock: Clock::default(), action: None,
             navigation: None, weapon: None, equip: None, loadout: None, loadout_contents: None,
             respawn_loadout: None, custom_loadouts: HashMap::new(), round_rules: None, own_loadout: None, round_factions: &[], own_faction: None, admin_loadout: None, bot_loadout: None, characters: HashMap::new(), faction: None, applied: None, confirmed: None,
@@ -217,13 +219,19 @@ impl Player {
     }
 
     pub(super) fn maximum_health(&self, build: &Build) -> f32 {
-        (max_health(build, self.applied.map(|applied| applied.faction)) + self.health_bonus + self.power_up_health) as f32
+        (max_health(build, self.applied.map(|applied| applied.faction)) + self.health_bonus + self.power_up_health + self.zombie_health) as f32
     }
 
     /// Applies or, with an amount of 0, removes a status's bonus: a raised maximum fills at once,
     /// a removed one takes the health above it along.
     pub fn set_health_bonus(&mut self, build: &Build, bonus: content::HealthBonus, amount: i32, ids: &IdTable, server_clock: u64) -> Vec<u8> {
         self.health_bonus = amount;
+        self.fill_health(build, bonus, amount, ids, server_clock)
+    }
+
+    /// `set_health_bonus` for zombie co-op's bonus.
+    pub(super) fn set_zombie_health(&mut self, build: &Build, bonus: content::HealthBonus, amount: i32, ids: &IdTable, server_clock: u64) -> Vec<u8> {
+        self.zombie_health = amount;
         self.fill_health(build, bonus, amount, ids, server_clock)
     }
 

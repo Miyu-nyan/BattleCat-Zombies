@@ -28,9 +28,13 @@ const FIRST_SPAWN_REACH: f32 = 55.;
 /// Every this many waves a boss comes, and the players get the next weapons.
 const BOSS_WAVES: u32 = 5;
 const WEAPON_WAVES: u32 = 4;
-/// A boss has this many times a zombie's health for each player, hits this hard and walks at this pace.
+/// A boss has this many times a zombie's health for each player and walks at this pace. The first hits for the first
+/// of `BOSS_DAMAGE`, the second for the second, every later one for the last.
+const BOSS_DAMAGE: [f32; 3] = [35., 50., 75.];
+/// Every this many waves the players' maximum health grows by `HEALTH_BONUS`.
+const HEALTH_BONUS_WAVES: u32 = 10;
+const HEALTH_BONUS: i32 = 30;
 const BOSS_HEALTH: f32 = 10.;
-const BOSS_DAMAGE: f32 = 75.;
 const BOSS_PACE: f32 = 3.;
 /// The chance in a hundred that a kill brings a power-up, and how long the timed ones last.
 const POWER_UP_CHANCE: usize = 3;
@@ -188,9 +192,20 @@ pub(super) struct Zombies {
     boss_due: Option<f32>,
     /// Players whose weapons could not be handed out, so that it is not tried every tick.
     unarmed: HashSet<usize>,
+    /// Per player: the life and the health bonus their game was last told.
+    fortified: HashMap<usize, (u64, i32)>,
 }
 
 fn wave_size(wave: u32) -> u32 { FIRST_WAVE + WAVE_GROWTH * (wave - 1) }
+
+fn boss_damage(wave: u32) -> f32 {
+    BOSS_DAMAGE[((wave / BOSS_WAVES).max(1) as usize - 1).min(BOSS_DAMAGE.len() - 1)]
+}
+
+/// The client's maximum-health attribute, which Lum Hunt's power-up raises.
+fn health_attribute(build: &Build) -> Option<crate::content::HealthBonus> {
+    build.matchmaking.modes.iter().find_map(|mode| Some(mode.rules.as_ref()?.hot_shot.as_ref()?.lums.as_ref()?.power_ups.as_ref()?.extra_health))
+}
 
 fn wave_health(wave: u32) -> f32 { HEALTH * (1. + HEALTH_GROWTH * wave.saturating_sub(1) as f32) }
 
@@ -210,7 +225,7 @@ impl Zombies {
         let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
         Some(Self { template: horde.zombie, faction: horde.zombie_faction, wave: 0, kills: 0, zaps: HashMap::new(), streaks: HashMap::new(), boosts: HashMap::new(), waiting: 0, next_wave_at: None, serial: 0,
             alive: Vec::new(), viewers: HashSet::new(), random, started, insta_kill_until: 0, endless_until: 0, next_refill: 0,
-            nuking: false, power_up_chance: POWER_UP_CHANCE, boss_due: None, unarmed: HashSet::new() })
+            nuking: false, power_up_chance: POWER_UP_CHANCE, boss_due: None, unarmed: HashSet::new(), fortified: HashMap::new() })
     }
 
     fn roll(&mut self, below: usize) -> usize {
@@ -489,7 +504,7 @@ impl Instance {
                     zombie.bite = None;
                     if visible.iter().any(|&(index, position)| index == victim && flat(zombie.position, position) <= MELEE_RANGE + MELEE_SLACK
                         && (zombie.position[1] - position[1]).abs() < 2.) {
-                        bites.push((victim, zombie.entity, zombie.position, if zombie.boss { BOSS_DAMAGE } else { MELEE_DAMAGE }));
+                        bites.push((victim, zombie.entity, zombie.position, if zombie.boss { boss_damage(wave) } else { MELEE_DAMAGE }));
                     }
                 }
                 continue;
@@ -756,6 +771,12 @@ impl Instance {
         let Some(zombies) = self.zombies.as_mut() else { return };
         let now = crate::game::time::since(zombies.started).as_millis() as u64;
         self.log.event("zombie-power-up", serde_json::json!({"instance": self.id, "kind": format!("{power_up:?}")}));
+        self.zombie_say(match power_up {
+            PowerUp::InstaKill => "[Zombies] INSTA-KILL for 15 seconds! (not on the boss)",
+            PowerUp::Nuke => "[Zombies] NUKE! Every zombie but the boss is dead.",
+            PowerUp::EndlessMagazine => "[Zombies] NO RELOADING for 15 seconds!",
+        });
+        let Some(zombies) = self.zombies.as_mut() else { return };
         match power_up {
             PowerUp::InstaKill => zombies.insta_kill_until = now + POWER_UP_MS,
             PowerUp::EndlessMagazine => zombies.endless_until = now + POWER_UP_MS,
@@ -769,6 +790,18 @@ impl Instance {
                 if let Some(zombies) = self.zombies.as_mut() { zombies.nuking = false; }
             }
         }
+    }
+
+    /// Writes into the match's chat, which the proxy runs.
+    fn zombie_say(&self, text: &'static str) {
+        let Some(proxy) = self.instances.proxy.clone() else { return };
+        let Some(plan) = self.members.iter().find_map(|seat| seat.member.match_plan()) else { return };
+        let (id, log) = (plan.instance(), self.log.clone());
+        tokio::spawn(async move {
+            if let Err(error) = proxy.announce(&id, text).await {
+                log.event("zombie-chat-failed", serde_json::json!({"error": format!("{error:#}")}));
+            }
+        });
     }
 
     /// The dead come back when a new wave starts, as long as somebody survived to see it.
@@ -797,7 +830,7 @@ impl Instance {
         if refill { zombies.next_refill = now + REFILL_MS; }
         for &index in viewers {
             let member = &mut self.members[index].member;
-            let (conn, build) = (member.conn(), member.build);
+            let (conn, build, clock) = (member.conn(), member.build, member.server_clock());
             let Some(gameplay) = member.gameplay.as_mut().filter(|gameplay| gameplay.player.alive()) else { continue };
             let player = &mut gameplay.player;
             let mut frames = Vec::new();
@@ -815,6 +848,13 @@ impl Instance {
             if refill {
                 player.inventory.refill_magazines();
                 frames.extend(crate::game::inventory::ammo_snapshot(build, LOCAL_PLAYER, &player.inventory.ammunition(), &member.ids));
+            }
+            let bonus = (zombies.wave / HEALTH_BONUS_WAVES) as i32 * HEALTH_BONUS;
+            let told = (player.incarnation, bonus);
+            if bonus > 0 && zombies.fortified.get(&conn) != Some(&told) && let Some(attribute) = health_attribute(build) {
+                zombies.fortified.insert(conn, told);
+                frames.extend(events::announce(build, &mut member.ids, &[attribute.attribute]));
+                frames.extend(player.set_zombie_health(build, attribute, bonus, &member.ids, clock));
             }
             if !frames.is_empty() { self.members[index].send(("zombie-weapons", frames), &self.log); }
             if armed { self.show(index); }

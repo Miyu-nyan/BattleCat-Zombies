@@ -201,6 +201,8 @@ class Gateway {
       if (args[2] === "left") peer.admissions.delete(args[0]);
       return this.run(`match-report ${admission.session.claims.gameSessionId} ${args[1]} ${args[2]}`);
     }
+    if (verb === "chat-announce" && args.length >= 2 && this.hosts.hostedBy(peer, args[0]))
+      return this.run(`chat-announce ${args.join(" ")}`);
     if (verb === "match-joinable" && args.length === 2 && this.hosts.hostedBy(peer, args[0]))
       return this.run(`match-joinable ${args[0]} ${args[1]}`);
     if (["menu", "menu-departed"].includes(verb) && args.length === 1) {

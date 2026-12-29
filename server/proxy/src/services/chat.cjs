@@ -76,6 +76,29 @@ class Chat {
     for (const name of [...(channel.chatRooms ?? [])]) this.leave(channel, name);
   }
 
+  /// A line from the server to everyone in a match's chat, once each. It travels under the reader's own
+  /// identity, which their game is sure to know; only the sender's name differs.
+  announce(matchId, text) {
+    const wanted = matchId.replaceAll("-", "").toLowerCase();
+    if (!text || Buffer.byteLength(text) > MAX_TEXT_BYTES || text.includes("\0")) throw Error("Invalid chat message");
+    const told = new Set();
+    for (const [name, members] of [...this.rooms]) {
+      const room = ROOM.exec(name);
+      if (!room?.[1].startsWith("pvp") || room[2].replaceAll("-", "").toLowerCase() !== wanted) continue;
+      for (const peer of [...members]) {
+        if (told.has(peer)) continue;
+        if (!this.permits(peer.chatSession, name)) {
+          this.leave(peer, name);
+          continue;
+        }
+        told.add(peer);
+        const sender = { claims: { ...peer.chatSession.claims, nameOnPlatform: "ZOMBIES" } };
+        peer.push(message(name, sender, text, text, "", varint(0)));
+      }
+    }
+    return { recipients: told.size };
+  }
+
   handle(opcode, body, channel) {
     const reader = new Reader(body);
     if (opcode === 0) {
